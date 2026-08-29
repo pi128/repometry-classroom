@@ -26,9 +26,7 @@ async def test_healthz_returns_503_when_database_is_unreachable(
     from app.db import dispose_engine
     from app.main import create_app
 
-    monkeypatch.setenv(
-        "DATABASE_URL", "postgresql+psycopg://postgres:postgres@127.0.0.1:1/nope"
-    )
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://postgres:postgres@127.0.0.1:1/nope")
     from app.config import get_settings
 
     get_settings.cache_clear()
@@ -50,9 +48,7 @@ async def test_livez_still_answers_when_database_is_unreachable(
     from app.db import dispose_engine
     from app.main import create_app
 
-    monkeypatch.setenv(
-        "DATABASE_URL", "postgresql+psycopg://postgres:postgres@127.0.0.1:1/nope"
-    )
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://postgres:postgres@127.0.0.1:1/nope")
     from app.config import get_settings
 
     get_settings.cache_clear()

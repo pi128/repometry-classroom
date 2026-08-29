@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import Settings, get_settings
 from app.db import dispose_engine
+from app.logging import configure_logging
 from app.routers import health
 
 
@@ -28,6 +29,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    configure_logging(app_env=settings.app_env)
     app = FastAPI(
         title="SP-29 GitHub Analyzer API",
         version="0.1.0",
