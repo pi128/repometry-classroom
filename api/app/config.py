@@ -5,10 +5,11 @@ because a default that happens to work in development is how a placeholder secre
 reaches production.
 """
 
+import json
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import PostgresDsn
+from pydantic import PostgresDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +18,11 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # pydantic-settings JSON-decodes complex fields inside the environment
+        # source, before any field validator runs -- so a comma-separated
+        # CORS_ORIGINS raised a parse error that our validator never saw.
+        # Decoding is handled by the validator below instead.
+        enable_decoding=False,
     )
 
     app_env: Literal["dev", "test", "prod"] = "dev"
@@ -25,7 +31,7 @@ class Settings(BaseSettings):
     # upsert semantics for idempotent syncs, so development runs on Postgres too.
     database_url: PostgresDsn
 
-    # Browser origin allowed to call this API with credentials.
+    # Browser origins allowed to call this API with credentials.
     cors_origins: list[str] = ["http://localhost:5173"]
 
     # Populated in Phase 1 (OAuth) and Phase 2 (token encryption). Optional today
@@ -35,6 +41,24 @@ class Settings(BaseSettings):
     github_client_secret: str | None = None
     session_secret: str | None = None
     token_encryption_key: str | None = None
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _parse_origins(cls, value: Any) -> Any:
+        """Accept a comma-separated list as well as a JSON array.
+
+        A .env file is read by the shell as often as by pydantic, and the shell
+        strips the quotes off `CORS_ORIGINS=["http://localhost:5173"]`, leaving
+        `[http://localhost:5173]` -- which is not JSON, so startup fails with a
+        parse error that points at the wrong thing. Comma-separated survives both
+        readers, so that is the documented form.
+        """
+        if not isinstance(value, str):
+            return value
+        text = value.strip()
+        if text.startswith("["):
+            return json.loads(text)
+        return [origin.strip() for origin in text.split(",") if origin.strip()]
 
     @property
     def is_dev(self) -> bool:

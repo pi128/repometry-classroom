@@ -37,3 +37,17 @@ def test_rejects_non_postgres_database_url(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///./dev.db")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_cors_origins_accepts_comma_separated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The form a shell-sourced .env actually produces."""
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:5173,https://sp29.example")
+    settings = Settings(_env_file=None)
+    assert settings.cors_origins == ["http://localhost:5173", "https://sp29.example"]
+
+
+def test_cors_origins_still_accepts_a_json_array(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deployment platforms often set the value as JSON; both must work."""
+    monkeypatch.setenv("CORS_ORIGINS", '["https://sp29.example"]')
+    settings = Settings(_env_file=None)
+    assert settings.cors_origins == ["https://sp29.example"]
