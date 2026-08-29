@@ -7,11 +7,23 @@ before a fixture has had a chance to supply one. Uvicorn is run with ``--factory
 against ``create_app`` instead.
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import Settings, get_settings
+from app.db import dispose_engine
 from app.routers import health
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    yield
+    # Close pooled connections on shutdown rather than leaving them to be
+    # reclaimed by the garbage collector.
+    await dispose_engine()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -20,6 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="SP-29 GitHub Analyzer API",
         version="0.1.0",
         description="Read-only GitHub delivery metrics. This API never writes to GitHub.",
+        lifespan=lifespan,
     )
     app.add_middleware(
         CORSMiddleware,

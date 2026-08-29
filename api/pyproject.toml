@@ -39,6 +39,12 @@ target-version = "py314"
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "A", "C4", "SIM", "RUF"]
 
+[tool.ruff.lint.isort]
+# `alembic/` is a directory in this project, which makes ruff guess that the
+# `alembic` package is first-party. It is not.
+known-first-party = ["app", "tests"]
+known-third-party = ["alembic"]
+
 [tool.mypy]
 python_version = "3.14"
 strict = true
