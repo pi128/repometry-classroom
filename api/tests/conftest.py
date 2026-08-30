@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator, Iterator
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from httpx import ASGITransport
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -10,6 +11,8 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql+psycopg://postgres:postgres@localhost:5432/sp29_test",
 )
+
+TEST_ENCRYPTION_KEY = Fernet.generate_key().decode()
 
 
 @pytest.fixture(autouse=True)
@@ -22,14 +25,20 @@ async def _env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     nor leaks a connection.
     """
     from app.config import get_settings
+    from app.crypto import reset_fernet_cache
     from app.db import dispose_engine
 
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
+    # Generated per run rather than committed, so there is no key in the
+    # repository at all -- not even a test one someone might copy into .env.
+    monkeypatch.setenv("TOKEN_ENCRYPTION_KEY", TEST_ENCRYPTION_KEY)
     get_settings.cache_clear()
+    reset_fernet_cache()
     await dispose_engine()
     yield
     get_settings.cache_clear()
+    reset_fernet_cache()
     await dispose_engine()
 
 
