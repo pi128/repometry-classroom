@@ -66,7 +66,12 @@ dev-web: ## Run only the web dev server
 test: test-api test-web ## Run every test
 
 test-api: ## Run API tests (requires Postgres)
-	@$(ENV) cd api && uv run pytest -q
+	# PYTHONDONTWRITEBYTECODE, because the sabotage checks in docs/test-plan.md
+	# restore a file by copying it back. If the sabotaged and restored versions
+	# happen to be the same size and land in the same filesystem second, Python
+	# considers the cached .pyc still valid and keeps running the sabotaged code
+	# -- which silently turns a verification step into a lie.
+	@$(ENV) cd api && PYTHONDONTWRITEBYTECODE=1 uv run pytest -q
 
 test-web: ## Run web tests
 	@cd web && pnpm test

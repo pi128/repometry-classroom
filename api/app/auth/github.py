@@ -16,6 +16,9 @@ import httpx
 import structlog
 
 from app.config import Settings
+from app.github.errors import GithubError, TokenRevokedError
+
+__all__ = ["GithubError", "TokenRevokedError", "exchange_code", "fetch_viewer"]
 
 log = structlog.get_logger(__name__)
 
@@ -25,19 +28,6 @@ USER_URL = "https://api.github.com/user"
 # Explicit, because httpx's default is no timeout at all and a hung GitHub
 # connection would hold a worker open indefinitely.
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
-
-
-class GithubError(RuntimeError):
-    """GitHub refused or failed a request for a reason that is not revocation."""
-
-
-class TokenRevokedError(RuntimeError):
-    """GitHub reports the token is no longer valid.
-
-    Raised on a 401 from any authenticated call. The user withdrew access, or an
-    administrator did it for them. The only correct response is to clear the
-    stored token and ask them to sign in again.
-    """
 
 
 @dataclass(frozen=True)

@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     # How long a browser stays signed in. Absolute, not sliding.
     session_ttl_days: int = 7
 
+    # Below this many requests (or points) remaining, sync work stops so that
+    # someone waiting on a page still has budget to spend.
+    rate_limit_floor: int = 500
+
+    # Attempts per GitHub request, including the first.
+    github_max_attempts: int = 5
+
     # Typed optional so that a missing value produces our own error message
     # naming the variable and how to obtain it, rather than a pydantic
     # validation dump. `require_auth_settings` below is what actually enforces

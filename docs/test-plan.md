@@ -69,6 +69,18 @@ The rule that follows: **when a test's assertion is that something is absent,
 break the code it is testing and confirm the test goes red.** It costs one command
 and it is the only way to tell a passing test from an empty one.
 
+**One trap in the check itself.** Sabotage is applied by editing a file and undone
+by copying the original back. If the two versions are the same size and both
+writes land in the same filesystem second, Python treats the cached `.pyc` as
+still valid and keeps executing the sabotaged bytecode — so the restore appears
+to fail and the real code looks broken. This happened once, during the rate
+limiter work, with two edits that cancelled out to the same byte count. `make test`
+now sets `PYTHONDONTWRITEBYTECODE=1` so it cannot recur.
+
+Note the direction of the hazard: stale bytecode makes a restored file look
+**broken**, never fixed. A sabotage check that ends green is therefore always
+trustworthy; only an unexplained red needs a second look.
+
 Applied so far — each of these was verified to fail when the relevant code was
 disabled:
 

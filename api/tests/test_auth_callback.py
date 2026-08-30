@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import httpx
-import pytest
 import respx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -250,17 +249,31 @@ async def test_token_exchange_error_inside_a_200_is_caught(
 
 
 @respx.mock
-async def test_a_revoked_token_during_sign_in_does_not_create_a_session(
+async def test_a_token_rejected_during_sign_in_fails_the_sign_in_cleanly(
     client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    """A 401 on the very first call is a failed sign-in, not a revocation.
+
+    There is no stored token to clear and no session to end -- the user has just
+    this moment granted access. So it takes the same path as any other GitHub
+    failure: back to the frontend with auth=failed, rather than a stack trace.
+
+    (TokenRevokedError subclasses GithubError, which is what routes it here. The
+    distinction still holds where it matters: /api/me/refresh catches
+    TokenRevokedError first, because there it means clear the stored token.)
+    """
     respx.post("https://github.com/login/oauth/access_token").mock(
         return_value=httpx.Response(200, json={"access_token": TOKEN, "scope": ""})
     )
     respx.get("https://api.github.com/user").mock(return_value=httpx.Response(401))
+
     state, txn = await begin(client)
-    with pytest.raises(Exception, match="GitHub rejected"):
-        await finish(client, state, txn)
+    response = await finish(client, state, txn)
+
+    assert response.status_code == 302
+    assert response.headers["location"] == "http://localhost:5173?auth=failed"
     assert await db_session.scalar(text("SELECT count(*) FROM sessions")) == 0
+    assert await db_session.scalar(text("SELECT count(*) FROM users")) == 0
 
 
 # --- identity ---------------------------------------------------------------
