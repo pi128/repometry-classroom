@@ -78,6 +78,12 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
+        with:
+          # Action inputs are resolved from the repository root; the job's
+          # working-directory does not apply to them. Without this, the action
+          # looks for package.json at the root, finds nothing, and fails with
+          # "No pnpm version is specified" -- pointing at the wrong problem.
+          package_json_file: web/package.json
 
       - uses: actions/setup-node@v4
         with:
