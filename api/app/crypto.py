@@ -22,6 +22,7 @@ lines only if re-authenticating every user ever becomes expensive, which it is n
 here.
 """
 
+import hashlib
 from functools import lru_cache
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -92,3 +93,13 @@ def decrypt_token(ciphertext: bytes) -> str:
 def reset_fernet_cache() -> None:
     """Drop the cached key. Tests change TOKEN_ENCRYPTION_KEY between cases."""
     get_fernet.cache_clear()
+
+
+def hash_secret(value: str) -> str:
+    """SHA-256 hex digest, for secrets we store but must be able to look up.
+
+    Used for session tokens and OAuth state. Plain SHA-256 rather than a password
+    hash on purpose: these are 32 random bytes, so there is no dictionary to
+    attack and a work factor would only slow down our own request path.
+    """
+    return hashlib.sha256(value.encode()).hexdigest()

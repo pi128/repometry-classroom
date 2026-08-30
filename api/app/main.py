@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import Settings, get_settings
 from app.db import dispose_engine
 from app.logging import configure_logging
-from app.routers import health
+from app.routers import auth, health
 
 
 @asynccontextmanager
@@ -44,4 +44,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(health.router)
+    app.include_router(auth.router)
     return app

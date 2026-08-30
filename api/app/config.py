@@ -34,9 +34,23 @@ class Settings(BaseSettings):
     # Browser origins allowed to call this API with credentials.
     cors_origins: list[str] = ["http://localhost:5173"]
 
-    # Populated in Phase 1 (OAuth) and Phase 2 (token encryption). Optional today
-    # so that Phase 0 runs without GitHub credentials; Phase 1 promotes each of
-    # these to required and adds the startup check that proves they are set.
+    # Where the browser is sent after a completed sign-in, and the callback URL
+    # registered with the OAuth App. A GitHub OAuth App allows exactly one
+    # callback, so localhost and a deployed instance need separate apps.
+    frontend_url: str = "http://localhost:5173"
+    github_callback_url: str = "http://localhost:8000/api/auth/callback"
+
+    # An in-flight sign-in is short-lived. Ten minutes is long enough for someone
+    # to read GitHub's consent screen and short enough that an abandoned attempt
+    # is not sitting in the table an hour later.
+    oauth_state_ttl_seconds: int = 600
+
+    # Fixed-window limit per client IP on our own auth endpoints.
+    auth_rate_limit_per_minute: int = 10
+
+    # Still optional here; the startup check that promotes them arrives with the
+    # callback, so that every commit before it runs on a machine which has not
+    # registered an OAuth App yet.
     github_client_id: str | None = None
     github_client_secret: str | None = None
     session_secret: str | None = None
