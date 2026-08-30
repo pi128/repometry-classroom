@@ -14,6 +14,16 @@ TEST_DATABASE_URL = os.environ.get(
 
 TEST_ENCRYPTION_KEY = Fernet.generate_key().decode()
 
+# A dotted host over https, for two separate cookie reasons:
+#   - Python's cookiejar rewrites a dotless host ("test") to "test.local", so a
+#     cookie stored for "test" is never matched and never sent.
+#   - Outside APP_ENV=dev our cookies carry `Secure`, which a jar will not send
+#     over http.
+# Either one alone makes the client send no cookies at all, which would let
+# every "rejected without the cookie" test pass without testing anything.
+TEST_HOST = "sp29.test"
+TEST_BASE_URL = f"https://{TEST_HOST}"
+
 ClientFactory = Callable[..., httpx.AsyncClient]
 
 
@@ -69,7 +79,7 @@ async def client(db_session: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
     app = create_app()
     app.dependency_overrides[get_session] = lambda: db_session
     async with httpx.AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
+        transport=ASGITransport(app=app), base_url=TEST_BASE_URL
     ) as client:
         yield client
 
@@ -90,7 +100,7 @@ def client_factory(db_session: AsyncSession) -> ClientFactory:
         app.dependency_overrides[get_session] = lambda: db_session
         return httpx.AsyncClient(
             transport=ASGITransport(app=app, client=(host, 12345)),
-            base_url="http://test",
+            base_url=TEST_BASE_URL,
         )
 
     return build

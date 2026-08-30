@@ -14,6 +14,9 @@ from app.config import Settings
 TXN_COOKIE = "sp29_oauth_txn"
 TXN_COOKIE_PATH = "/api/auth"
 
+# The session cookie is sent to every endpoint, so its path is the whole API.
+SESSION_COOKIE = "sp29_session"
+
 
 def _secure(settings: Settings) -> bool:
     """`Secure` everywhere except local development.
@@ -45,4 +48,26 @@ def clear_txn_cookie(response: Response, settings: Settings) -> None:
         secure=_secure(settings),
         samesite="lax",
         path=TXN_COOKIE_PATH,
+    )
+
+
+def set_session_cookie(response: Response, settings: Settings, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=settings.session_ttl_days * 24 * 60 * 60,
+        httponly=True,
+        secure=_secure(settings),
+        samesite="lax",
+        path="/",
+    )
+
+
+def clear_session_cookie(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        SESSION_COOKIE,
+        httponly=True,
+        secure=_secure(settings),
+        samesite="lax",
+        path="/",
     )

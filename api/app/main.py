@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import Settings, get_settings
+from app.config import Settings, get_settings, require_auth_settings
 from app.db import dispose_engine
 from app.logging import configure_logging
 from app.routers import auth, health
@@ -30,6 +30,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(app_env=settings.app_env)
+    # Fail here rather than on the first click. From Phase 1 onward the
+    # application cannot serve a signed-in request without these.
+    require_auth_settings(settings)
     app = FastAPI(
         title="SP-29 GitHub Analyzer API",
         version="0.1.0",

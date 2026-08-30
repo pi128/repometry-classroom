@@ -5,19 +5,33 @@ repository data needs no repository scope at all, and `public_repo` -- the obvio
 thing to ask for -- is a *write* scope. See ADR 0003.
 """
 
+from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Query, Request
+import structlog
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, status
 from fastapi.responses import RedirectResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.cookies import set_txn_cookie
+from app.auth.cookies import (
+    TXN_COOKIE,
+    clear_txn_cookie,
+    set_session_cookie,
+    set_txn_cookie,
+)
+from app.auth.github import GithubError, exchange_code, fetch_viewer
 from app.auth.ratelimit import enforce_rate_limit
-from app.auth.state import create_pending_auth, purge_expired
+from app.auth.sessions import create_session
+from app.auth.state import consume_pending_auth, create_pending_auth, purge_expired
 from app.config import Settings, get_settings
-from app.crypto import ConfigurationError
+from app.crypto import ConfigurationError, encrypt_token
 from app.db import get_session
+from app.models import User
+from app.services.actors import upsert_actor
+
+log = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -75,4 +89,90 @@ async def login(
     )
     response = RedirectResponse(f"{GITHUB_AUTHORIZE_URL}?{query}", status_code=302)
     set_txn_cookie(response, settings, pending.txn)
+    return response
+
+
+def _frontend_redirect(
+    settings: Settings, path: str | None = None, **params: str
+) -> RedirectResponse:
+    base = settings.frontend_url.rstrip("/")
+    target = f"{base}{path}" if path else base
+    if params:
+        target = f"{target}?{urlencode(params)}"
+    return RedirectResponse(target, status_code=302)
+
+
+@router.get("/callback")
+async def callback(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    code: Annotated[str | None, Query()] = None,
+    state: Annotated[str | None, Query()] = None,
+    error: Annotated[str | None, Query()] = None,
+    txn: Annotated[str | None, Cookie(alias=TXN_COOKIE)] = None,
+) -> RedirectResponse:
+    """Complete the authorization code flow.
+
+    The state check comes first and rejects with 400. That is deliberate: an
+    invalid state is not a user mistake to be shown a friendly page, it is a
+    request that did not come from a sign-in we started.
+    """
+    enforce_rate_limit("auth_callback", request, settings.auth_rate_limit_per_minute)
+
+    pending = await consume_pending_auth(session, state, txn)
+    if pending is None:
+        await session.commit()  # the consumed row, if there was one, stays consumed
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired sign-in attempt. Please start again.",
+        )
+
+    redirect_to = pending.redirect_to
+
+    # The user pressed Cancel on GitHub's consent screen. Not an error.
+    if error or not code:
+        await session.commit()
+        response = _frontend_redirect(settings, auth="denied")
+        clear_txn_cookie(response, settings)
+        return response
+
+    try:
+        token = await exchange_code(settings, code)
+        viewer = await fetch_viewer(token.access_token)
+    except GithubError as exc:
+        # The message carries GitHub's own error text and no secret; the log
+        # formatter redacts token-shaped strings regardless.
+        log.warning("oauth_exchange_failed", reason=str(exc))
+        await session.commit()
+        response = _frontend_redirect(settings, auth="failed")
+        clear_txn_cookie(response, settings)
+        return response
+
+    actor = await upsert_actor(
+        session,
+        node_id=viewer.node_id,
+        login=viewer.login,
+        avatar_url=viewer.avatar_url,
+        is_bot=viewer.is_bot,
+    )
+
+    user = await session.scalar(select(User).where(User.github_actor_id == actor.id))
+    if user is None:
+        user = User(github_actor_id=actor.id)
+        session.add(user)
+
+    user.access_token_encrypted = encrypt_token(token.access_token)
+    user.token_scopes = token.scope
+    user.last_login_at = datetime.now(UTC)
+    await session.flush()
+
+    session_token = await create_session(session, settings, user)
+    await session.commit()
+
+    log.info("signed_in", login=viewer.login, scopes=token.scope)
+
+    response = _frontend_redirect(settings, redirect_to)
+    set_session_cookie(response, settings, session_token)
+    clear_txn_cookie(response, settings)
     return response

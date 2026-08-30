@@ -62,11 +62,30 @@ Run the project itself from WSL if you want `make` to work; otherwise read the
 git clone <this repo> && cd sp29-github-analyzer
 
 make setup       # creates .env, installs API and web dependencies
-                 # now edit .env and set DATABASE_URL for your machine
+                 # now edit .env — see "Before the first run" below
 make db-create   # creates sp29_dev and sp29_test
 make migrate     # applies migrations
 make dev         # API on :8000, web on :5173
 ```
+
+### Before the first run
+
+Three values in `.env` have no working default, and the API refuses to start
+without them rather than failing on your first click. It names all three at once.
+
+1. **`DATABASE_URL`** — point it at your Postgres (see above).
+2. **`TOKEN_ENCRYPTION_KEY`** — generate one:
+   ```bash
+   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+3. **`GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`** — register **your own** OAuth App
+   at <https://github.com/settings/developers>:
+   - Homepage URL: `http://localhost:5173`
+   - Authorization callback URL: `http://localhost:8000/api/auth/callback`
+
+   A GitHub OAuth App allows exactly one callback URL, so localhost and a deployed
+   instance need separate apps regardless. Registering one each means no client
+   secret is ever shared between teammates.
 
 Open <http://localhost:5173>. The panel should report the API and the database as
 `ok`. If it reports an error, `curl http://localhost:8000/healthz` will tell you
@@ -119,6 +138,10 @@ the change rather than approving it only on your own machine.
 
 **The port is already in use.** Something else is on 8000 or 5173.
 `lsof -ti:8000 | xargs kill`.
+
+**The API exits at startup with "Missing required configuration".** That is the
+intended behavior, not a bug — see "Before the first run" above. The message
+lists every variable that is missing, so one restart is enough.
 
 ## Layout
 

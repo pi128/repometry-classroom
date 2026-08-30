@@ -48,12 +48,15 @@ class Settings(BaseSettings):
     # Fixed-window limit per client IP on our own auth endpoints.
     auth_rate_limit_per_minute: int = 10
 
-    # Still optional here; the startup check that promotes them arrives with the
-    # callback, so that every commit before it runs on a machine which has not
-    # registered an OAuth App yet.
+    # How long a browser stays signed in. Absolute, not sliding.
+    session_ttl_days: int = 7
+
+    # Typed optional so that a missing value produces our own error message
+    # naming the variable and how to obtain it, rather than a pydantic
+    # validation dump. `require_auth_settings` below is what actually enforces
+    # them, and `create_app` calls it at startup.
     github_client_id: str | None = None
     github_client_secret: str | None = None
-    session_secret: str | None = None
     token_encryption_key: str | None = None
 
     @field_validator("cors_origins", mode="before")
@@ -77,6 +80,38 @@ class Settings(BaseSettings):
     @property
     def is_dev(self) -> bool:
         return self.app_env == "dev"
+
+
+# Secrets that must be present before the application can serve a request, and
+# how to obtain each one. Reported together rather than one per restart.
+_REQUIRED_FOR_AUTH: dict[str, str] = {
+    "github_client_id": ("Register an OAuth App at https://github.com/settings/developers"),
+    "github_client_secret": ("Found alongside the client ID on the same OAuth App page"),
+    "token_encryption_key": (
+        'Generate with: python -c "from cryptography.fernet import Fernet; '
+        'print(Fernet.generate_key().decode())"'
+    ),
+}
+
+
+def require_auth_settings(settings: Settings) -> None:
+    """Fail at startup if a secret the app needs is missing.
+
+    All of them at once. Reporting the first missing variable, restarting, and
+    being told about the next one is a worse morning than being handed the list.
+    """
+    missing = [name for name in _REQUIRED_FOR_AUTH if not getattr(settings, name)]
+    if not missing:
+        return
+    lines = "\n".join(f"  {name.upper()} — {_REQUIRED_FOR_AUTH[name]}" for name in missing)
+    raise MissingConfigurationError(
+        f"Missing required configuration in .env:\n{lines}\n\n"
+        "See README.md → Environment variables."
+    )
+
+
+class MissingConfigurationError(RuntimeError):
+    """Startup cannot continue: a required secret is absent."""
 
 
 @lru_cache
