@@ -1,9 +1,136 @@
 # SP-29 GitHub Analyzer
 
-A read-only dashboard that consolidates pull-request, review, commit, and issue
-metrics for a GitHub repository so a team lead can see where work is getting stuck.
+A read-only dashboard that consolidates pull-request metrics, issue lifecycle data,
+commit frequency, and code review velocity for a GitHub repository, so a team lead
+can sign in and see where work is getting stuck.
 
 CS 4850 Senior Capstone, Fall 2026.
 
-Setup instructions land in Phase 0. See `docs/architecture.md` for the design and
-`docs/adr/` for the decisions behind it.
+**This application never writes to GitHub.** No issues, no comments, no merges.
+
+---
+
+## What you need
+
+| | |
+|---|---|
+| Python | 3.14 — installed for you by `uv`, no system Python required |
+| [uv](https://docs.astral.sh/uv/) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| Node | 22 or newer |
+| pnpm | 11 — `corepack enable pnpm`, or `npm i -g pnpm` |
+| PostgreSQL | 16, running locally — see below |
+| make | preinstalled on macOS and Linux; on Windows use WSL or run the commands directly |
+
+There is no Docker in the local development path. The application needs a
+`DATABASE_URL` and nothing else, and asking four people to install Docker Desktop
+to run one Postgres instance is a bad trade. Anyone who prefers a container is
+free to run one — nothing in the project knows the difference. CI does not use
+Docker either; GitHub Actions supplies Postgres as a service container.
+
+### PostgreSQL — macOS
+
+Install [**Postgres.app**](https://postgresapp.com). It ships its own launcher and
+its own CLI tools, so there are no service definitions to hand-load and nothing to
+go wrong with `brew services`. Open the app, click **Initialize**, then add its
+tools to your `PATH`:
+
+```bash
+echo 'export PATH="/Applications/Postgres.app/Contents/Versions/latest/bin:$PATH"' >> ~/.zshrc
+exec zsh
+```
+
+Your database user is your macOS username with no password, so your `DATABASE_URL`
+looks like `postgresql+psycopg://yourname@localhost:5432/sp29_dev`.
+
+Already running Postgres 16 through Homebrew? That works too — skip this step and
+use the same URL form.
+
+### PostgreSQL — Windows
+
+Install PostgreSQL 16 with the [EDB installer](https://www.postgresql.org/download/windows/).
+Accept the defaults, and set a password for the `postgres` user when prompted. Your
+`DATABASE_URL` is `postgresql+psycopg://postgres:<your password>@localhost:5432/sp29_dev`.
+
+Run the project itself from WSL if you want `make` to work; otherwise read the
+`Makefile` and run the underlying commands directly.
+
+---
+
+## Running it
+
+```bash
+git clone <this repo> && cd sp29-github-analyzer
+
+make setup       # creates .env, installs API and web dependencies
+                 # now edit .env and set DATABASE_URL for your machine
+make db-create   # creates sp29_dev and sp29_test
+make migrate     # applies migrations
+make dev         # API on :8000, web on :5173
+```
+
+Open <http://localhost:5173>. The panel should report the API and the database as
+`ok`. If it reports an error, `curl http://localhost:8000/healthz` will tell you
+whether the problem is the API or the database behind it.
+
+`make help` lists every target.
+
+## Environment variables
+
+Copy `.env.example` to `.env` (that is what `make setup` does) and fill it in.
+`.env` is gitignored, a pre-commit hook refuses to commit it, and the log
+formatter redacts secrets even if one reaches a log line.
+
+| Variable | Required | Notes |
+|---|---|---|
+| `DATABASE_URL` | yes | Postgres only. A SQLite URL is rejected at startup. |
+| `TEST_DATABASE_URL` | for tests | **Dropped and recreated by the test suite.** Never point it at anything you want to keep. |
+| `APP_ENV` | no | `dev` (default), `test`, or `prod`. Controls log format. |
+| `CORS_ORIGINS` | no | Comma-separated. Defaults to `http://localhost:5173`. |
+| `GITHUB_CLIENT_ID` | Phase 1 | From your OAuth App. |
+| `GITHUB_CLIENT_SECRET` | Phase 1 | |
+| `SESSION_SECRET` | Phase 1 | `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `TOKEN_ENCRYPTION_KEY` | Phase 1 | `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
+
+## Tests
+
+```bash
+make test    # API (pytest, needs Postgres) and web (Vitest)
+make lint    # ruff, mypy, eslint, tsc, prettier
+make check   # both — this is what CI runs
+```
+
+The API suite needs a real Postgres because the migration tests drop and recreate
+the `public` schema. There is no SQLite fallback: idempotent syncs depend on
+Postgres upsert semantics, and a development database that differs from the
+production one is exactly the kind of thing that works all semester and fails
+during the demo.
+
+## Common problems
+
+**`make dev` says the API cannot reach the database.** Postgres is not running, or
+`DATABASE_URL` names a database that does not exist. Run `make db-create`.
+
+**Tests fail with `connection refused`.** `TEST_DATABASE_URL` is unset or wrong.
+It is read from `.env`; running `pytest` by hand outside `make` will not pick it up.
+
+**`pnpm install` complains about ignored build scripts.** Approvals live in
+`web/pnpm-workspace.yaml`; if a new dependency needs one, add it there and commit
+the change rather than approving it only on your own machine.
+
+**The port is already in use.** Something else is on 8000 or 5173.
+`lsof -ti:8000 | xargs kill`.
+
+## Layout
+
+```
+api/     FastAPI application, SQLAlchemy models, Alembic migrations, pytest suite
+web/     React + TypeScript dashboard, Vitest suite
+docs/    architecture, metric definitions, test plan, decision records
+```
+
+## Documentation
+
+- [`docs/architecture.md`](docs/architecture.md) — components, request lifecycle, sync lifecycle
+- [`docs/metrics.md`](docs/metrics.md) — every metric, its formula, its edge cases
+- [`docs/test-plan.md`](docs/test-plan.md) — what is tested, at what level, and what is not
+- [`docs/adr/`](docs/adr/) — numbered decision records
