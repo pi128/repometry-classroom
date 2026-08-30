@@ -10,20 +10,31 @@ from typing import Annotated
 from urllib.parse import urlencode
 
 import structlog
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    Cookie,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import (
+    SESSION_COOKIE,
     TXN_COOKIE,
+    clear_session_cookie,
     clear_txn_cookie,
     set_session_cookie,
     set_txn_cookie,
 )
 from app.auth.github import GithubError, exchange_code, fetch_viewer
 from app.auth.ratelimit import enforce_rate_limit
-from app.auth.sessions import create_session
+from app.auth.sessions import create_session, end_session
 from app.auth.state import consume_pending_auth, create_pending_auth, purge_expired
 from app.config import Settings, get_settings
 from app.crypto import ConfigurationError, encrypt_token
@@ -175,4 +186,31 @@ async def callback(
     response = _frontend_redirect(settings, redirect_to)
     set_session_cookie(response, settings, session_token)
     clear_txn_cookie(response, settings)
+    return response
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> Response:
+    """End the current session.
+
+    Idempotent, and deliberately does not require a valid session: a browser
+    holding an unknown or already-deleted cookie should still be able to get rid
+    of it, and returning 401 here would leave it stuck with a cookie it cannot
+    clear.
+
+    POST rather than GET, and safe from cross-site submission because the session
+    cookie is SameSite=Lax -- a cross-site form POST does not carry it, so an
+    attacker cannot sign a user out by embedding a form. If the cookie ever
+    becomes SameSite=None, this endpoint needs a token.
+    """
+    if token:
+        await end_session(session, token)
+        await session.commit()
+
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_session_cookie(response, settings)
     return response
