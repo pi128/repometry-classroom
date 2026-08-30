@@ -1,49 +1,104 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
-import type { ReactElement } from 'react'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App'
-
-function renderWithClient(ui: ReactElement) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
-}
+import { SIGNED_IN, mockApi, renderWithClient } from './test/render'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.history.replaceState({}, '', '/')
 })
 
-describe('App', () => {
-  it('shows a loading state before the API answers', () => {
+describe('signed out', () => {
+  it('offers sign-in rather than an error', async () => {
+    mockApi({})
+    renderWithClient(<App />)
+
+    const link = await screen.findByRole('link', { name: /sign in with github/i })
+    expect(link).toHaveAttribute('href', 'http://localhost:8000/api/auth/login')
+  })
+
+  it('says what permission is being asked for', async () => {
+    mockApi({})
+    renderWithClient(<App />)
+    expect(await screen.findByText(/read your profile/i)).toBeInTheDocument()
+    expect(screen.getByText(/never writes to github/i)).toBeInTheDocument()
+  })
+
+  it('shows a loading state before the session is known', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(() => new Promise(() => {}))
     )
     renderWithClient(<App />)
-    expect(screen.getByRole('status')).toHaveTextContent(/checking the api/i)
+    expect(screen.getByRole('status')).toHaveTextContent(/checking your session/i)
+  })
+})
+
+describe('signed in', () => {
+  it('shows the login, avatar, and a way out', async () => {
+    mockApi({ me: new Response(JSON.stringify(SIGNED_IN)) })
+    renderWithClient(<App />)
+
+    expect(await screen.findByText('octocat')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /sign in/i })).not.toBeInTheDocument()
   })
 
-  it('shows API and database status once the health check succeeds', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ status: 'ok', database: 'ok' })))
-    )
+  it('does not pretend a dashboard exists', async () => {
+    mockApi({ me: new Response(JSON.stringify(SIGNED_IN)) })
     renderWithClient(<App />)
-    expect(await screen.findByText('Database')).toBeInTheDocument()
-    expect(screen.getAllByText('ok')).toHaveLength(2)
+    expect(await screen.findByText(/not built yet/i)).toBeInTheDocument()
+    expect(screen.getByText(/nothing has been read from your repositories/i)).toBeInTheDocument()
   })
 
-  it('shows an actionable error rather than an empty panel when the API is down', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('', { status: 503 }))
-    )
+  it('signs out and returns to the signed-out state', async () => {
+    const user = userEvent.setup()
+    const { calls } = mockApi({ me: new Response(JSON.stringify(SIGNED_IN)) })
     renderWithClient(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /sign out/i }))
+
+    expect(await screen.findByRole('link', { name: /sign in with github/i })).toBeInTheDocument()
+    expect(calls).toContain('POST http://localhost:8000/api/auth/logout')
+  })
+})
+
+describe('callback outcomes', () => {
+  it('explains a cancelled sign-in without calling it an error', async () => {
+    window.history.replaceState({}, '', '/?auth=denied')
+    mockApi({})
+    renderWithClient(<App />)
+
+    expect(await screen.findByText(/cancelled the github sign-in/i)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('reports a failed sign-in', async () => {
+    window.history.replaceState({}, '', '/?auth=failed')
+    mockApi({})
+    renderWithClient(<App />)
+    expect(await screen.findByText(/could not complete the sign-in/i)).toBeInTheDocument()
+  })
+
+  it('clears the parameter so a refresh does not replay the message', async () => {
+    window.history.replaceState({}, '', '/?auth=denied')
+    mockApi({})
+    renderWithClient(<App />)
+
+    await screen.findByText(/cancelled the github sign-in/i)
+    await waitFor(() => expect(window.location.search).toBe(''))
+  })
+})
+
+describe('when the API is unreachable', () => {
+  it('distinguishes a broken backend from being signed out', async () => {
+    mockApi({ me: new Response('', { status: 500 }) })
+    renderWithClient(<App />)
+
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(/cannot reach the api/i)
-    expect(alert).toHaveTextContent(/port 8000/i)
+    expect(screen.queryByRole('link', { name: /sign in/i })).not.toBeInTheDocument()
   })
 })
