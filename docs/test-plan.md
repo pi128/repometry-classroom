@@ -22,3 +22,22 @@
   structurally instead.
 - Load and concurrency beyond a single sync run. The upgrade path to Celery is
   documented, not exercised.
+
+## Phase 0
+
+| Level | Tests | Notes |
+|---|---|---|
+| Unit | `test_config.py` | Required settings, no defaulted secrets, SQLite rejected, both `CORS_ORIGINS` forms |
+| Unit | `test_logging_redaction.py` | Nine cases. Verified by sabotage: breaking the scrubber fails six of them |
+| Integration | `test_migrations.py` | Clean database reaches head, exactly one head, every migration reverses |
+| HTTP | `test_health.py` | `/livez` and `/healthz`, including 503 against a real unreachable port |
+| Component | `web/src/App.test.tsx` | Loading, loaded, and error states of the health panel |
+
+A note on the redaction suite, because it is the one that nearly shipped broken.
+Its first version asserted against captured stderr, and the capture came back
+empty because of pytest fixture ordering — so every assertion of the form "the
+token is absent from the output" passed against an empty string. The tests now
+write to a stream the test owns, and the suite was checked by deliberately
+disabling the scrubber to confirm it goes red.
+
+Any test whose assertion is that something is *absent* deserves that check.
