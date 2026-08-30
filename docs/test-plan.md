@@ -48,3 +48,65 @@ write to a stream the test owns, and the suite was checked by deliberately
 disabling the scrubber to confirm it goes red.
 
 Any test whose assertion is that something is *absent* deserves that check.
+
+## A rule: tests that assert absence get sabotage-checked
+
+Three times now, a test asserting that something is **not** there has passed
+without testing anything:
+
+1. **Phase 0, log redaction.** The suite asserted a token was absent from captured
+   stderr. Fixture ordering meant the capture returned an empty string, so every
+   `assert TOKEN not in output` passed against `""`.
+2. **Phase 1, the CSRF tests.** The test client used `http://test`. Our cookies
+   carry `Secure` outside development, and Python's cookiejar rewrites a dotless
+   host to `test.local` — so *no cookies were sent at all*, and every "rejected
+   without the cookie" assertion passed for the wrong reason.
+3. **Phase 1, `/api/me` not calling GitHub.** Asserting on a mock that was never
+   installed would have looked identical to asserting on one that was never
+   called.
+
+The rule that follows: **when a test's assertion is that something is absent,
+break the code it is testing and confirm the test goes red.** It costs one command
+and it is the only way to tell a passing test from an empty one.
+
+Applied so far — each of these was verified to fail when the relevant code was
+disabled:
+
+| Guard | Tests that go red when it is removed |
+|---|---|
+| Log redaction | 6 of 9 |
+| Token encryption | 5 of 8 |
+| Models match migrations | 1 (the drift check) |
+| OAuth state ↔ cookie binding | 2 |
+| `redirect_to` validation | 3 |
+| Single-use state | 1 |
+| Session expiry | 1 |
+| Sign-out deleting the row | 2 |
+| Revocation ending *all* sessions | 1 |
+| Outage not treated as revocation | 1 |
+| Avatar URL scheme check + 401-is-not-an-error | 5 |
+
+## Phase 1
+
+| Level | Tests | Notes |
+|---|---|---|
+| Unit | `test_crypto.py` | Round trip, IV randomness, tampering, key rotation, actionable errors |
+| Unit | `test_config.py` | Startup names every missing secret at once; `SESSION_SECRET` stays deleted |
+| Integration | `test_auth_login.py` | Authorize URL, scope, hashed storage, cookie binding, open-redirect, rate limiting |
+| Integration | `test_auth_callback.py` | The four rejections, encrypted storage, GitHub's 200-with-error body, renames |
+| Integration | `test_auth_session.py` | `/api/me`, expiry, sign-out scope, and the full sign-in → refresh → sign-out loop |
+| Integration | `test_auth_revocation.py` | 401 vs undecryptable vs outage; all-sessions vs one |
+| Component | `web/src/App.test.tsx` | Signed out, loading, signed in, sign-out, `?auth=` outcomes, unreachable API |
+| Component | `web/src/components/Avatar.test.tsx` | Four rejected URL schemes |
+| Manual | Browser, against the running stack | Signed-out screen, credentialed CORS, link target, notice banner and its removal from the URL |
+
+### Still not tested, deliberately
+
+- **The live OAuth round trip.** Every GitHub interaction is mocked with `respx`.
+  A real sign-in needs an OAuth App registered by a human, and it is the one step
+  no test can stand in for. It is the first thing to do by hand.
+- **Secondary rate limits and `Retry-After`.** Unchanged from Phase 0: provoking
+  them means abusing the API against repositories we do not own.
+- **Concurrent callbacks for the same state.** The single-use delete happens
+  before the comparison so a race loses rather than double-signs-in, but two
+  genuinely simultaneous requests are not exercised.

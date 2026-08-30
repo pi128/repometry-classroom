@@ -110,6 +110,21 @@ formatter redacts secrets even if one reaches a log line.
 | `SESSION_SECRET` | Phase 1 | `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `TOKEN_ENCRYPTION_KEY` | Phase 1 | `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
 
+## Signing in
+
+Once the OAuth App is registered and `make dev` is running, open
+<http://localhost:5173> and click **Sign in with GitHub**. You should come back
+to the same page with your avatar and login in the header.
+
+What happens to your token: it is encrypted with `TOKEN_ENCRYPTION_KEY` before it
+is stored, it never reaches the browser, and it is redacted from logs by the
+formatter rather than by anyone remembering not to log it. Your browser holds
+only an opaque session cookie. Revoking this application under
+<https://github.com/settings/applications> ends every session you have with it the
+next time the API talks to GitHub on your behalf.
+
+The only scope requested is `read:user`. This application never writes to GitHub.
+
 ## Tests
 
 ```bash

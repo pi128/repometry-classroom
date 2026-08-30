@@ -34,9 +34,74 @@ a Postgres advisory lock taken for the duration of a sync run, or moving sync wo
 to Celery. The upgrade path to Celery is documented rather than built — see
 Phase 2's ADR when it exists.
 
+## Endpoints
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/livez` | — | Liveness. No I/O. |
+| GET | `/healthz` | — | Readiness, including a database round trip. |
+| GET | `/api/auth/login` | — | Start the OAuth flow; 302 to GitHub. |
+| GET | `/api/auth/callback` | — | Finish it; creates the session. |
+| POST | `/api/auth/logout` | — | End this session. Idempotent. |
+| GET | `/api/me` | session | Who is signed in. Served from our database. |
+| POST | `/api/me/refresh` | session | Re-read the profile from GitHub; discovers revocation. |
+
 ## Request lifecycle
 
-_Phase 1._
+**Signing in.**
+
+```
+browser  GET /api/auth/login
+   api   ├─ rate limit by client address
+         ├─ mint state + txn, store SHA-256 of both, TTL 10 min
+         ├─ Set-Cookie: sp29_oauth_txn (HttpOnly, Path=/api/auth)
+         └─ 302 → github.com/login/oauth/authorize?scope=read:user&state=…
+
+  user   [consent screen on github.com]
+
+browser  GET /api/auth/callback?code&state   (+ txn cookie)
+   api   ├─ look up the state row; require the txn cookie to hash to it
+         │     └─ mismatch / missing / expired / replayed → 400, one message for all
+         ├─ delete the row (single use)
+         ├─ POST github.com/login/oauth/access_token  → access token
+         ├─ GET api.github.com/user                   → node_id, login, avatar
+         ├─ upsert github_actors ON CONFLICT (github_node_id)
+         ├─ upsert users; store Fernet(token)
+         ├─ create session; store SHA-256 of the token
+         ├─ Set-Cookie: sp29_session   /  clear sp29_oauth_txn
+         └─ 302 → frontend
+```
+
+The `txn` cookie is what makes the `state` check meaningful. A `state` alone is a
+value an attacker can mint by starting their own sign-in and handing to a victim,
+which would land the victim in the attacker's account. See ADR 0006 for the
+session design and `docs/adr/0003` for the scope.
+
+**Every authenticated request.**
+
+```
+browser  (Cookie: sp29_session=…)
+   api   ├─ SHA-256 the cookie, look up sessions.session_token_hash
+         ├─ expired → treated as absent
+         └─ no session → 401  (the frontend reads this as "show sign-in")
+```
+
+The authentication dependency is read-only. Only `/api/me` writes, and only to
+refresh `last_seen_at` when it is more than five minutes stale.
+
+**Losing access.**
+
+```
+any call to GitHub with a stored token
+   └─ 401 → TokenRevokedError
+        └─ clear users.access_token_encrypted
+           delete every row in sessions for that user
+           401 + expired cookie
+```
+
+A non-401 failure from GitHub — a 503, a timeout — is *not* treated as
+revocation. Clearing a good token because GitHub had a bad minute would sign
+every user out during an outage.
 
 ## Sync lifecycle
 
