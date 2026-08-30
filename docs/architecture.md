@@ -44,10 +44,20 @@ _Phase 2._
 
 ## Rate limit and cache strategy
 
-_Phase 2. The short version the design has to satisfy: REST and GraphQL have
-separate budgets that are tracked independently; conditional requests carrying a
-stored `ETag` return 304 and do not count against the REST budget; sync work pauses
-when remaining credit drops below a floor so interactive requests keep working._
+_Phase 2 designs this. The constraints it has to satisfy are no longer assumptions
+— they were measured against the live API before any of it was designed, and the
+numbers are in [`github-api-findings.md`](github-api-findings.md). In short:_
+
+- _REST and GraphQL budgets are independent and must be tracked separately._
+- _A conditional REST request returns 304 at zero cost. This is what makes
+  re-syncing affordable on the REST side._
+- _GraphQL has no ETags at all. It is affordable for the opposite reason: a page
+  of 50 pull requests with their reviews and timeline events costs 1 point._
+- _The limiter reads `X-RateLimit-Remaining` from response headers. It must not
+  poll `/rate_limit`, which was measured reporting a full budget while the real
+  one drained._
+- _`/pulls` silently ignores `since`. Incremental PR sync orders by `UPDATED_AT`
+  descending and stops early._
 
 ## Health and observability
 

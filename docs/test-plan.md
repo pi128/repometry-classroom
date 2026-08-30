@@ -16,8 +16,15 @@
 ## Deliberately not tested
 
 - GitHub's own behavior. We test our client against recorded responses; we do not
-  assert that GitHub returns them. Assumptions about live behavior are verified
-  once, by hand, in the Phase 2 spike, and written down here.
+  assert that GitHub returns them. Assumptions about live behavior were verified
+  once, by hand, before Phase 2 was designed — the measurements are in
+  [`github-api-findings.md`](github-api-findings.md), and three of the brief's
+  assumptions did not survive them.
+- Secondary rate limits and the `Retry-After` backoff path. Provoking these means
+  deliberately abusing the API against repositories we do not own. The backoff
+  logic is tested against recorded 403 and 429 responses with `respx` instead.
+  This is a real gap: we will have tested our reaction to a secondary limit
+  without ever having seen one.
 - Visual regression. Out of budget for twelve weeks; panel states are covered
   structurally instead.
 - Load and concurrency beyond a single sync run. The upgrade path to Celery is

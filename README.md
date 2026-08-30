@@ -133,4 +133,5 @@ docs/    architecture, metric definitions, test plan, decision records
 - [`docs/architecture.md`](docs/architecture.md) — components, request lifecycle, sync lifecycle
 - [`docs/metrics.md`](docs/metrics.md) — every metric, its formula, its edge cases
 - [`docs/test-plan.md`](docs/test-plan.md) — what is tested, at what level, and what is not
+- [`docs/github-api-findings.md`](docs/github-api-findings.md) — measured GitHub API behavior, and the three brief assumptions it contradicts
 - [`docs/adr/`](docs/adr/) — numbered decision records
