@@ -64,6 +64,10 @@ def _moment(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
+def _has_more(connection: dict[str, Any] | None) -> bool:
+    return bool((connection or {}).get("pageInfo", {}).get("hasNextPage"))
+
+
 def _required_moment(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
@@ -106,9 +110,11 @@ def parse_pull_request(node: dict[str, Any]) -> ParsedPullRequest:
     requests = [t for t in timeline if t["__typename"] == "ReviewRequestedEvent"]
     removals = [t for t in timeline if t["__typename"] == "ReviewRequestRemovedEvent"]
 
-    reviews_total = (node.get("reviews") or {}).get("totalCount", len(reviews))
-    timeline_total = (node.get("timelineItems") or {}).get("totalCount", len(timeline))
-    truncated = reviews_total > len(reviews) or timeline_total > len(timeline)
+    # Each connection's own hasNextPage, not totalCount. On a filtered
+    # timelineItems connection totalCount counts every event on the pull request
+    # rather than the requested itemTypes, so comparing it to the nodes returned
+    # flags almost everything as truncated.
+    truncated = _has_more(node.get("reviews")) or _has_more(node.get("timelineItems"))
 
     return ParsedPullRequest(
         node_id=str(node["id"]),

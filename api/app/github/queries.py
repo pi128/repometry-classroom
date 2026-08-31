@@ -12,10 +12,16 @@ Ordering is UPDATED_AT descending, because `/pulls` silently ignores `since` and
 an incremental sync therefore has to page from the most recently touched and stop
 once it reaches records older than the last successful run.
 
-Every nested connection asks for `totalCount` as well as nodes. That is how a
+Every nested connection asks for its own `pageInfo.hasNextPage`. That is how a
 pull request with more reviews than one page can hold is noticed rather than
-quietly truncated -- a PR with sixty reviews would otherwise lose ten of them and
-report the loss as a smaller number.
+quietly truncated -- sixty reviews fetched fifty at a time would otherwise lose
+ten and report the loss as a smaller number.
+
+`totalCount` is requested too, but is deliberately **not** what decides
+truncation. On `timelineItems` it counts every event on the pull request, not
+only the `itemTypes` asked for, so comparing it against the nodes returned marks
+almost every pull request as truncated. Real recorded data is what surfaced that;
+hand-written fixtures had agreed with the wrong assumption.
 """
 
 ACTOR_FRAGMENT = """
@@ -59,6 +65,7 @@ query PullRequests(
         author { ...actorFields }
         reviews(first: $reviews) {
           totalCount
+          pageInfo { hasNextPage }
           nodes {
             id
             state
@@ -71,6 +78,7 @@ query PullRequests(
           itemTypes: [READY_FOR_REVIEW_EVENT, REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT]
         ) {
           totalCount
+          pageInfo { hasNextPage }
           nodes {
             __typename
             ... on ReadyForReviewEvent { id createdAt }

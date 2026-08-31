@@ -71,6 +71,8 @@ def pr_node(
     timeline: list[dict[str, Any]] | None = None,
     reviews_total: int | None = None,
     timeline_total: int | None = None,
+    more_reviews: bool = False,
+    more_timeline: bool = False,
     state: str = "MERGED",
 ) -> dict[str, Any]:
     reviews = reviews or []
@@ -90,10 +92,12 @@ def pr_node(
         "author": actor("octocat") if author is UNSET else author,
         "reviews": {
             "totalCount": reviews_total if reviews_total is not None else len(reviews),
+            "pageInfo": {"hasNextPage": more_reviews},
             "nodes": reviews,
         },
         "timelineItems": {
             "totalCount": timeline_total if timeline_total is not None else len(timeline),
+            "pageInfo": {"hasNextPage": more_timeline},
             "nodes": timeline,
         },
     }
@@ -484,6 +488,11 @@ async def test_a_truncated_review_connection_is_reported(
 
     Silently keeping fifty of sixty would report a smaller number as if it were
     the whole truth, and nothing downstream could tell.
+
+    Truncation is read from the connection's own hasNextPage, not from
+    totalCount. On a filtered timelineItems connection totalCount counts every
+    event on the pull request rather than the requested itemTypes -- recorded
+    data flagged 190 of 200 pull requests as truncated before that was fixed.
     """
     mock_sign_in()
     respx.post("https://api.github.com/graphql").mock(
@@ -494,6 +503,7 @@ async def test_a_truncated_review_connection_is_reported(
                     updated=NOW,
                     reviews=[review(f"RV_{i}", "reviewer", at=NOW) for i in range(3)],
                     reviews_total=60,
+                    more_reviews=True,
                 )
             ]
         )
@@ -503,6 +513,30 @@ async def test_a_truncated_review_connection_is_reported(
     body = (await client.post(f"/api/repositories/{repository_id}/sync")).json()
 
     assert "pull_request #1" in body["stats"]["truncated"]
+
+
+@respx.mock
+async def test_a_high_total_count_alone_is_not_truncation(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    """The false positive that recorded data exposed.
+
+    timelineItems is filtered by itemTypes but totalCount is not, so a busy pull
+    request reports far more events than the types asked for. Reading that as
+    truncation marked almost every pull request in a real repository as
+    incomplete.
+    """
+    mock_sign_in()
+    respx.post("https://api.github.com/graphql").mock(
+        return_value=graphql_page(
+            [pr_node(1, updated=NOW, timeline=[], timeline_total=250, more_timeline=False)]
+        )
+    )
+    repository_id = await sign_in_and_add(client)
+
+    body = (await client.post(f"/api/repositories/{repository_id}/sync")).json()
+
+    assert body["stats"]["truncated"] == []
 
 
 @respx.mock
