@@ -70,3 +70,87 @@ export function signInUrl(redirectTo?: string): string {
   if (redirectTo) url.searchParams.set('redirect_to', redirectTo)
   return url.toString()
 }
+
+export interface Repository {
+  id: number
+  owner: string
+  name: string
+  default_branch: string
+  last_synced_at: string | null
+}
+
+export interface SyncRun {
+  id: number
+  trigger: string
+  status: string
+  started_at: string
+  finished_at: string | null
+  error: string | null
+  stats: {
+    requests?: number
+    not_modified?: number
+    cache_hit_rate?: number
+    truncated?: string[]
+    resources?: Record<string, Record<string, unknown>>
+  }
+}
+
+export interface Suggestion {
+  owner: string
+  name: string
+  description: string | null
+  pushed_at: string | null
+}
+
+async function json<T>(response: Response, what: string): Promise<T> {
+  if (!response.ok) {
+    let detail = `${response.status}`
+    try {
+      const body = (await response.json()) as { detail?: string }
+      if (body.detail) detail = body.detail
+    } catch {
+      // A non-JSON error body is still an error; the status carries enough.
+    }
+    throw new ApiError(`${what}: ${detail}`, response.status)
+  }
+  return (await response.json()) as T
+}
+
+export async function fetchRepositories(): Promise<Repository[]> {
+  const response = await fetch(`${API_BASE_URL}/api/repositories`, {
+    credentials: 'include',
+  })
+  return json<Repository[]>(response, 'Could not load repositories')
+}
+
+export async function fetchSuggestions(): Promise<Suggestion[]> {
+  const response = await fetch(`${API_BASE_URL}/api/repositories/suggestions`, {
+    credentials: 'include',
+  })
+  return json<Suggestion[]>(response, 'Could not load suggestions')
+}
+
+export async function addRepository(owner: string, name: string): Promise<Repository> {
+  const response = await fetch(`${API_BASE_URL}/api/repositories`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ owner, name }),
+  })
+  return json<Repository>(response, 'Could not add repository')
+}
+
+export async function syncRepository(id: number): Promise<SyncRun> {
+  const response = await fetch(`${API_BASE_URL}/api/repositories/${id}/sync`, {
+    method: 'POST',
+    credentials: 'include',
+  })
+  return json<SyncRun>(response, 'Sync failed')
+}
+
+export async function fetchSyncRuns(id: number): Promise<SyncRun[]> {
+  const response = await fetch(`${API_BASE_URL}/api/repositories/${id}/syncs`, {
+    credentials: 'include',
+  })
+  return json<SyncRun[]>(response, 'Could not load sync history')
+}

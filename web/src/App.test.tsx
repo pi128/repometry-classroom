@@ -47,10 +47,13 @@ describe('signed in', () => {
   })
 
   it('does not pretend a dashboard exists', async () => {
+    // Phase 2 added repository syncing, so the claim changed from "nothing has
+    // been read" to "there is nothing to look at yet". Both are honest; a
+    // placeholder chart would not be.
     mockApi({ me: new Response(JSON.stringify(SIGNED_IN)) })
     renderWithClient(<App />)
     expect(await screen.findByText(/not built yet/i)).toBeInTheDocument()
-    expect(screen.getByText(/nothing has been read from your repositories/i)).toBeInTheDocument()
+    expect(screen.getByText(/nothing to look at/i)).toBeInTheDocument()
   })
 
   it('signs out and returns to the signed-out state', async () => {

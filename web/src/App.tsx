@@ -1,18 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
 
+import AddRepository from './components/AddRepository'
 import AuthNotice from './components/AuthNotice'
+import RepositoryList from './components/RepositoryList'
 import SignInPanel from './components/SignInPanel'
 import UserBadge from './components/UserBadge'
 import { useMe } from './hooks/useMe'
 import { fetchHealth } from './lib/api'
 
 /**
- * Phase 1 shell.
+ * Phase 2 shell.
  *
- * Signed out, it offers sign-in. Signed in, it says so and states plainly what
- * does not exist yet. There is no placeholder dashboard and no sample chart: a
- * fake number that looks real in a demo is worse than an empty screen, and worse
- * again in a report.
+ * Signed out, it offers sign-in. Signed in, it lists repositories, says when each
+ * was last read, and lets one be synced now. There is still no dashboard and no
+ * sample chart: a fake number that looks real in a demo is worse than an empty
+ * screen, and worse again in a report.
  */
 export default function App() {
   const { data: me, isPending, isError, error } = useMe()
@@ -44,17 +46,15 @@ export default function App() {
         {!isPending && !isError && !me && <SignInPanel />}
 
         {me && (
-          <section className="rounded-lg border border-slate-200 bg-white p-6">
-            <h2 className="text-base font-semibold">You are signed in as {me.login}</h2>
-            <p className="mt-2 text-sm text-slate-600">
-              Repository sync and the metrics dashboard are not built yet. Nothing has been read
-              from your repositories.
+          <div className="space-y-6">
+            <RepositoryList />
+            <AddRepository />
+            <p className="text-xs text-slate-500">
+              Syncing reads pull requests, reviews, issues, and commits into this
+              application&rsquo;s own database. The metrics dashboard is not built yet, so there is
+              nothing to look at beyond the sync results.
             </p>
-            <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt className="text-slate-500">Granted scopes</dt>
-              <dd className="font-mono">{me.scopes || 'none'}</dd>
-            </dl>
-          </section>
+          </div>
         )}
       </main>
 
