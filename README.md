@@ -150,6 +150,36 @@ and can be turned off with `SYNC_ENABLED=false`. **The API must run as a single
 worker** while it does — two workers would each start a scheduler. See
 `docs/architecture.md`.
 
+## Looking at it without GitHub
+
+You do not need an OAuth App, a token, or a network connection to see the whole
+application with real data:
+
+```bash
+cd api && uv run python scripts/seed_demo.py
+```
+
+That loads `tests/fixtures/pydantic-pydantic.json.gz` — 200 pull requests, 200
+issue-feed items and 100 commits, recorded from the real API — and pushes them
+through the **real ingestion code**: the same parsers, upserts and cursor
+handling a live sync uses. If ingestion is wrong, the demo is wrong in the same
+way, which is the point of seeding it this way rather than inserting rows.
+
+It prints a session token. Paste this into the browser console on
+<http://localhost:5173> to use it:
+
+```js
+document.cookie = "sp29_session=PASTE_TOKEN_HERE; path=/"; location.reload()
+```
+
+**It empties every table first**, so it refuses to run unless the database name
+looks disposable (`sp29_dev`, `sp29_demo`, `sp29_test`) and refuses outright when
+`APP_ENV=prod`. "Seed the demo data" and "delete everything the team has synced"
+are the same command with the wrong `DATABASE_URL`.
+
+There is no dev-login endpoint. The token comes from a script you run yourself,
+and nothing about this ships.
+
 ## Tests
 
 ```bash
