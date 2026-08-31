@@ -20,6 +20,7 @@ from app.github.budget import RateLimitBudget
 from app.models import Repository
 from app.services.sync import SyncSkippedError, run_sync
 from app.services.sync_runs import repository_lock
+from tests.github_mocks import mock_quiet_resources
 
 TOKEN = "gho_16C7e42F292c6912E7710c838347Ae178B4a"
 VIEWER = {
@@ -51,35 +52,8 @@ def repo_payload(branch: str = "master") -> dict[str, object]:
     }
 
 
-def mock_empty_graphql() -> None:
-    """Every sync now reads pull requests too. These tests are about the run
-    machinery rather than the contents, so GraphQL answers with nothing."""
-    respx.post("https://api.github.com/graphql").mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "data": {
-                    "rateLimit": {
-                        "limit": 5000,
-                        "cost": 1,
-                        "remaining": 4900,
-                        "resetAt": (datetime.now(UTC) + timedelta(minutes=30)).isoformat(),
-                        "nodeCount": 0,
-                    },
-                    "repository": {
-                        "pullRequests": {
-                            "pageInfo": {"hasNextPage": False, "endCursor": None},
-                            "nodes": [],
-                        }
-                    },
-                }
-            },
-        )
-    )
-
-
 def mock_sign_in() -> None:
-    mock_empty_graphql()
+    mock_quiet_resources()
     respx.post("https://github.com/login/oauth/access_token").mock(
         return_value=httpx.Response(200, json={"access_token": TOKEN, "scope": "read:user"})
     )
@@ -171,11 +145,12 @@ async def test_a_successful_run_marks_the_repository_fresh(
 async def test_the_second_sync_of_an_unchanged_repository_is_free(
     client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    """The phase's done-criterion in miniature.
+    """The first run stores an ETag; the second sends it and gets a 304.
 
-    The first run stores an ETag; the second sends it, gets a 304, and the run
-    records that it spent nothing. The claim is in stats_json so the demo can
-    show it rather than assert it.
+    Scoped to the repository resource. The whole-run version of this claim --
+    every REST request conditional, cache hit rate 1.0 -- lives in
+    test_issue_commit_sync.py, where all three endpoints can be made to answer
+    304 together.
     """
     mock_sign_in()
     route = respx.get("https://api.github.com/repos/encode/httpx")
@@ -192,10 +167,9 @@ async def test_the_second_sync_of_an_unchanged_repository_is_free(
     first = (await client.post(f"/api/repositories/{repository_id}/sync")).json()
     second = (await client.post(f"/api/repositories/{repository_id}/sync")).json()
 
-    assert first["stats"]["not_modified"] == 0
-    assert second["stats"]["not_modified"] == 1
-    assert second["stats"]["cache_hit_rate"] == 1.0
+    assert first["stats"]["resources"]["repository"] == {"changed": True}
     assert second["stats"]["resources"]["repository"] == {"changed": False}
+    assert second["stats"]["not_modified"] > first["stats"]["not_modified"]
     assert route.calls[-1].request.headers["if-none-match"] == ETAG
 
 

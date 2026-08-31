@@ -26,6 +26,8 @@ from app.github.errors import GithubError, RateLimitExceededError
 from app.github.graphql import GraphqlClient
 from app.github.rest import RestFetcher
 from app.models import Repository, SyncCursor
+from app.services.commits import sync_commits
+from app.services.issues import sync_issues
 from app.services.pull_requests import sync_pull_requests
 from app.services.repositories import parse_facts, upsert_repository
 from app.services.sync_runs import finish_run, repository_lock, start_run
@@ -175,6 +177,34 @@ async def run_sync(
                     "pull_requests",
                     pull_requests.newest_updated_at,
                 )
+
+            issues = await sync_issues(
+                session,
+                fetcher,
+                repository,
+                since=await read_cursor(session, repository.id, "issues"),
+                max_pages=max_pages,
+            )
+            stats.resources["issues"] = issues.as_json()
+            stats.requests += issues.requests
+            stats.not_modified += issues.not_modified
+            stats.truncated.extend(issues.truncated)
+            if issues.newest_updated_at is not None:
+                await touch_cursor(session, repository.id, "issues", issues.newest_updated_at)
+
+            commits = await sync_commits(
+                session,
+                fetcher,
+                repository,
+                since=await read_cursor(session, repository.id, "commits"),
+                max_pages=max_pages,
+            )
+            stats.resources["commits"] = commits.as_json()
+            stats.requests += commits.requests
+            stats.not_modified += commits.not_modified
+            stats.truncated.extend(commits.truncated)
+            if commits.newest_committed_at is not None:
+                await touch_cursor(session, repository.id, "commits", commits.newest_committed_at)
         except (GithubError, RateLimitExceededError) as exc:
             # The cursor is deliberately not advanced. A failed run that moved
             # the watermark would skip everything between the last success and

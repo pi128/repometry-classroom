@@ -16,6 +16,8 @@ import respx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.github_mocks import mock_quiet_resources
+
 TOKEN = "gho_16C7e42F292c6912E7710c838347Ae178B4a"
 VIEWER = {
     "node_id": "MDQ6VXNlcjU4Mw==",
@@ -154,6 +156,10 @@ def graphql_page(
 
 
 def mock_sign_in() -> None:
+    # This suite is about pull requests; the other resources answer with nothing
+    # so that adding one does not break every test that was not about it.
+    quiet = mock_quiet_resources()
+    quiet.pop("graphql")
     respx.post("https://github.com/login/oauth/access_token").mock(
         return_value=httpx.Response(200, json={"access_token": TOKEN, "scope": "read:user"})
     )
