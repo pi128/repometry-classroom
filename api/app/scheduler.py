@@ -1,0 +1,128 @@
+"""Periodic sync.
+
+APScheduler in-process, which is the reason `docs/architecture.md` pins the API
+to a single worker: two workers would each start a scheduler and run the same
+sync concurrently. The advisory lock in `services/sync_runs.py` makes that
+survivable rather than corrupting, but it would still be two processes doing one
+job's work. The upgrade path is Celery, and it is documented rather than built.
+
+The job function is deliberately separate from the scheduler that calls it, so it
+can be tested by calling it.
+"""
+
+import structlog
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from app.auth.revocation import NoUsableTokenError, resolve_token
+from app.config import Settings
+from app.github.budget import REST
+from app.github.deps import get_budget_registry
+from app.github.errors import GithubError
+from app.models import Repository, User
+from app.services.sync import SyncSkippedError, run_sync
+
+log = structlog.get_logger(__name__)
+
+
+async def sync_due_repositories(
+    *,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    engine: AsyncEngine,
+    http: object,
+    trigger: str = "scheduled",
+) -> int:
+    """Sync every repository that has someone to sync it as. Returns how many ran.
+
+    Each repository is attempted independently. One failing -- a revoked token, a
+    repository gone private, GitHub having a bad minute -- must not stop the rest,
+    because the alternative is that a single broken entry silently freezes
+    everyone else's data.
+    """
+    ran = 0
+    async with sessionmaker() as session:
+        repositories = list(
+            await session.scalars(
+                select(Repository).where(Repository.added_by_user_id.is_not(None))
+            )
+        )
+
+    for repository in repositories:
+        async with sessionmaker() as session:
+            fresh = await session.get(Repository, repository.id)
+            if fresh is None or fresh.added_by_user_id is None:
+                continue
+
+            user = await session.get(User, fresh.added_by_user_id)
+            if user is None:
+                continue
+
+            try:
+                token = await resolve_token(session, user)
+            except NoUsableTokenError:
+                log.info(
+                    "sync_skipped_no_token",
+                    repository=f"{fresh.owner}/{fresh.name}",
+                    user_id=user.id,
+                )
+                await session.commit()
+                continue
+
+            budget = get_budget_registry().for_user(user.id)
+            if not budget.may_spend(REST, interactive=False):
+                # Checked before starting so that a run blocked by the floor is
+                # not recorded as a failure. It is not one: the budget refills,
+                # and the next tick picks it up.
+                log.info(
+                    "sync_skipped_budget",
+                    repository=f"{fresh.owner}/{fresh.name}",
+                    pause_seconds=round(budget.pause_seconds(REST)),
+                )
+                continue
+
+            try:
+                await run_sync(
+                    session=session,
+                    engine=engine,
+                    http=http,  # type: ignore[arg-type]
+                    token=token,
+                    budget=budget,
+                    repository=fresh,
+                    trigger=trigger,
+                )
+                ran += 1
+            except SyncSkippedError:
+                continue
+            except GithubError as exc:
+                log.warning(
+                    "scheduled_sync_failed",
+                    repository=f"{fresh.owner}/{fresh.name}",
+                    error=str(exc),
+                )
+
+    return ran
+
+
+def build_scheduler(
+    *,
+    settings: Settings,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    engine: AsyncEngine,
+    http: object,
+) -> AsyncIOScheduler:
+    scheduler = AsyncIOScheduler(timezone="UTC")
+    scheduler.add_job(
+        sync_due_repositories,
+        "interval",
+        minutes=settings.sync_interval_minutes,
+        kwargs={"sessionmaker": sessionmaker, "engine": engine, "http": http},
+        id="sync_due_repositories",
+        # If a run overruns the interval, skip the missed tick rather than
+        # stacking. The advisory lock would refuse the duplicate anyway; not
+        # queueing it means no pile-up to work through afterwards.
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=None,
+    )
+    return scheduler

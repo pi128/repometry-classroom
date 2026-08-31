@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     # someone waiting on a page still has budget to spend.
     rate_limit_floor: int = 500
 
+    # Periodic sync. Disabled in tests, where the scheduler would race the
+    # assertions rather than help them.
+    sync_enabled: bool = True
+    sync_interval_minutes: int = 60
+    #: Hard stop on pages per resource, so one enormous repository cannot run
+    #: forever. Truncation is recorded in the run's stats, never silent.
+    sync_max_pages: int = 50
+
     # Attempts per GitHub request, including the first, and the backoff shape
     # between them. Configurable so tests do not spend real seconds asleep.
     github_max_attempts: int = 5

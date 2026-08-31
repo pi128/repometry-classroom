@@ -1,0 +1,161 @@
+"""Running a sync.
+
+One resource is synced today -- the repository's own metadata -- and it is a real
+one rather than a stand-in: it refreshes the default branch and visibility through
+a conditional request, so the second run of an unchanged repository costs nothing
+and says so. Pull requests, issues, and commits are added to the same pipeline as
+further resources, and inherit the lock, the run row, the cursor handling, and the
+statistics without changing any of it.
+
+Every run is bracketed by a lock and a `sync_runs` row, so that "what happened
+last time" is a query rather than a guess, and a failure is a row with an error
+in it rather than a log line somebody has to still have.
+"""
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import structlog
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from app.github.cache import EtagStore
+from app.github.errors import GithubError, RateLimitExceededError
+from app.github.rest import RestFetcher
+from app.models import Repository, SyncCursor
+from app.services.repositories import parse_facts, upsert_repository
+from app.services.sync_runs import finish_run, repository_lock, start_run
+
+log = structlog.get_logger(__name__)
+
+
+@dataclass
+class SyncStats:
+    """What a run did, recorded so the claim can be checked rather than asserted."""
+
+    requests: int = 0
+    not_modified: int = 0
+    resources: dict[str, Any] = field(default_factory=dict)
+    truncated: list[str] = field(default_factory=list)
+
+    @property
+    def cache_hit_rate(self) -> float:
+        return self.not_modified / self.requests if self.requests else 0.0
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "requests": self.requests,
+            "not_modified": self.not_modified,
+            "cache_hit_rate": round(self.cache_hit_rate, 3),
+            "resources": self.resources,
+            "truncated": self.truncated,
+        }
+
+
+class SyncSkippedError(RuntimeError):
+    """Another run holds the lock. Not a failure -- there is nothing to record."""
+
+
+async def sync_repository_metadata(
+    session: AsyncSession,
+    fetcher: RestFetcher,
+    repository: Repository,
+    stats: SyncStats,
+) -> None:
+    """Refresh the repository's own facts.
+
+    Cheap, conditional, and the thing every other resource depends on: pull
+    requests are read from the default branch this reports, so syncing them
+    against a stale branch name would quietly read the wrong history.
+    """
+    result = await fetcher.get(f"/repos/{repository.owner}/{repository.name}")
+    stats.requests += 1
+
+    if result.not_modified:
+        stats.not_modified += 1
+        stats.resources["repository"] = {"changed": False}
+        return
+
+    await upsert_repository(
+        session, parse_facts(result.payload), added_by=repository.added_by_user_id
+    )
+    stats.resources["repository"] = {"changed": True}
+
+
+async def touch_cursor(
+    session: AsyncSession, repository_id: int, resource: str, watermark: datetime
+) -> None:
+    """Advance a resource's watermark. Only ever called by a successful run."""
+    from sqlalchemy.dialects.postgresql import insert
+
+    await session.execute(
+        insert(SyncCursor)
+        .values(repository_id=repository_id, resource=resource, watermark_at=watermark)
+        .on_conflict_do_update(
+            index_elements=[SyncCursor.repository_id, SyncCursor.resource],
+            set_={"watermark_at": watermark},
+        )
+    )
+
+
+async def run_sync(
+    *,
+    session: AsyncSession,
+    engine: AsyncEngine,
+    http: httpx.AsyncClient,
+    token: str,
+    budget: Any,
+    repository: Repository,
+    trigger: str,
+) -> dict[str, Any]:
+    """Sync one repository, start to finish.
+
+    Raises SyncSkippedError when another run already holds the lock.
+    """
+    async with repository_lock(engine, repository.id) as acquired:
+        if not acquired:
+            log.info(
+                "sync_skipped_locked",
+                repository=f"{repository.owner}/{repository.name}",
+                trigger=trigger,
+            )
+            raise SyncSkippedError(f"a sync of {repository.owner}/{repository.name} is running")
+
+        run = await start_run(session, repository_id=repository.id, trigger=trigger)
+        await session.commit()
+
+        fetcher = RestFetcher(
+            http=http,
+            token=token,
+            budget=budget,
+            store=EtagStore(session, repository.id),
+        )
+        stats = SyncStats()
+
+        try:
+            await sync_repository_metadata(session, fetcher, repository, stats)
+            await touch_cursor(session, repository.id, "repository", datetime.now(UTC))
+        except (GithubError, RateLimitExceededError) as exc:
+            # The cursor is deliberately not advanced. A failed run that moved
+            # the watermark would skip everything between the last success and
+            # the failure, and nothing would ever go back for it.
+            await finish_run(session, run, status="failed", stats=stats.as_json(), error=str(exc))
+            await session.commit()
+            log.warning(
+                "sync_failed",
+                repository=f"{repository.owner}/{repository.name}",
+                error=str(exc),
+            )
+            raise
+
+        await finish_run(session, run, status="succeeded", stats=stats.as_json())
+        await session.commit()
+
+        log.info(
+            "sync_succeeded",
+            repository=f"{repository.owner}/{repository.name}",
+            trigger=trigger,
+            **stats.as_json(),
+        )
+        return stats.as_json()

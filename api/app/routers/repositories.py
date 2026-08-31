@@ -20,12 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import RequiredSession
 from app.auth.revocation import NoUsableTokenError, resolve_token
-from app.db import get_session
+from app.db import get_engine, get_session
 from app.github.cache import EtagStore, NullEtagStore
 from app.github.deps import get_budget_registry, get_http, retry_policy
 from app.github.errors import GithubError, ResourceNotFoundError
 from app.github.rest import RestFetcher
-from app.models import Repository
+from app.models import Repository, SyncRun
 from app.services.repositories import (
     check_access,
     parse_facts,
@@ -33,6 +33,8 @@ from app.services.repositories import (
     upsert_repository,
     visible_to,
 )
+from app.services.sync import SyncSkippedError, run_sync
+from app.services.sync_runs import recent_runs
 
 log = structlog.get_logger(__name__)
 
@@ -62,6 +64,16 @@ class RepositoryOut(BaseModel):
 class AddRepositoryIn(BaseModel):
     owner: str = Field(min_length=1, max_length=255)
     name: str = Field(min_length=1, max_length=255)
+
+
+class SyncRunOut(BaseModel):
+    id: int
+    trigger: str
+    status: str
+    started_at: str
+    finished_at: str | None
+    error: str | None
+    stats: dict[str, object]
 
 
 class SuggestionOut(BaseModel):
@@ -237,3 +249,92 @@ async def get_repository(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown repository")
 
     return RepositoryOut.of(repository)
+
+
+async def _authorized_repository(
+    repository_id: int,
+    user_session: RequiredSession,
+    db: AsyncSession,
+    http: httpx.AsyncClient,
+) -> tuple[Repository, str]:
+    """Load a repository the caller may see, with a usable token. Or 404.
+
+    Every endpoint that reads repository data goes through here, which is the
+    point of having it: an authorization check that each handler remembers to
+    call is one that a future handler forgets.
+    """
+    repository = await db.get(Repository, repository_id)
+    if repository is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown repository")
+
+    token = await _token_or_401(db, user_session)
+    fetcher = _fetcher(http, token, db, user_id=user_session.user.id, repository_id=repository.id)
+    allowed = await check_access(db, fetcher, user=user_session.user, repository=repository)
+    await db.commit()
+    if not allowed:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown repository")
+
+    return repository, token
+
+
+@router.post("/{repository_id}/sync", response_model=SyncRunOut)
+async def trigger_sync(
+    repository_id: int,
+    user_session: RequiredSession,
+    db: Annotated[AsyncSession, Depends(get_session)],
+    http: Annotated[httpx.AsyncClient, Depends(get_http)],
+) -> SyncRunOut:
+    """Sync this repository now.
+
+    Runs inline rather than queued. The work is one conditional request today,
+    and a background queue for it would be machinery with nothing in it -- the
+    scheduler already covers unattended runs. This becomes a queued job when
+    pull request ingestion makes it long enough to outlast a request.
+    """
+    repository, token = await _authorized_repository(repository_id, user_session, db, http)
+
+    try:
+        await run_sync(
+            session=db,
+            engine=get_engine(),
+            http=http,
+            token=token,
+            budget=get_budget_registry().for_user(user_session.user.id),
+            repository=repository,
+            trigger="manual",
+        )
+    except SyncSkippedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A sync of this repository is already running.",
+        ) from exc
+    except GithubError:
+        # The run is already recorded as failed with its reason; returning it is
+        # more useful than a bare 502, because the client can show what happened.
+        pass
+
+    runs = await recent_runs(db, repository.id, limit=1)
+    return _run_out(runs[0])
+
+
+@router.get("/{repository_id}/syncs", response_model=list[SyncRunOut])
+async def list_syncs(
+    repository_id: int,
+    user_session: RequiredSession,
+    db: Annotated[AsyncSession, Depends(get_session)],
+    http: Annotated[httpx.AsyncClient, Depends(get_http)],
+) -> list[SyncRunOut]:
+    repository, _ = await _authorized_repository(repository_id, user_session, db, http)
+    return [_run_out(run) for run in await recent_runs(db, repository.id)]
+
+
+def _run_out(run: SyncRun) -> SyncRunOut:
+    return SyncRunOut(
+        id=run.id,
+        trigger=run.trigger,
+        status=run.status,
+        started_at=run.started_at.isoformat(),
+        finished_at=run.finished_at.isoformat() if run.finished_at else None,
+        error=run.error,
+        stats=run.stats_json or {},
+    )

@@ -14,6 +14,7 @@ dependencies = [
     "httpx>=0.28",
     "cryptography>=50",
     "structlog>=26",
+    "apscheduler>=3.11.3",
 ]
 
 [dependency-groups]
@@ -60,6 +61,13 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = "tests.*"
 disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+# APScheduler 3.x ships no type information. Our own use of it is one add_job
+# call, and the alternative -- hand-written stubs for a library we touch once --
+# would be more code than the code it describes.
+module = "apscheduler.*"
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

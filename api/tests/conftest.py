@@ -5,7 +5,7 @@ import httpx
 import pytest
 from cryptography.fernet import Fernet
 from httpx import ASGITransport
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
@@ -52,6 +52,8 @@ async def _env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     # Retries still happen in tests; they just do not sleep for real seconds.
     monkeypatch.setenv("GITHUB_RETRY_BASE_SECONDS", "0")
     monkeypatch.setenv("GITHUB_RETRY_CAP_SECONDS", "0")
+    # No scheduler in tests: it would race the assertions rather than help them.
+    monkeypatch.setenv("SYNC_ENABLED", "false")
     get_settings.cache_clear()
     reset_fernet_cache()
     reset_rate_limits()
@@ -135,25 +137,49 @@ def schema_at_head() -> Iterator[None]:
 
 
 @pytest.fixture
-async def db_session(schema_at_head: None) -> AsyncIterator[AsyncSession]:
-    """A session whose writes are rolled back when the test ends.
+async def db_bundle(
+    schema_at_head: None,
+) -> AsyncIterator[tuple[AsyncSession, async_sessionmaker[AsyncSession]]]:
+    """One rolled-back transaction, plus a sessionmaker that joins it.
 
-    The session joins an outer transaction that is never committed, so tests can
-    call `commit()` freely and still leave the database exactly as they found it.
-    Without this, tests would have to clean up after each other and the first one
-    that failed would poison the rest of the run.
+    Code that opens its own sessions needs a factory pointing at the same
+    connection -- the scheduler's job function does, because it must not share one
+    session across repositories. Given the real sessionmaker, its writes would
+    commit for real and outlive the test.
     """
     engine = create_async_engine(TEST_DATABASE_URL)
     async with engine.connect() as connection:
         transaction = await connection.begin()
-        session = AsyncSession(
+        maker = async_sessionmaker(
             bind=connection,
             expire_on_commit=False,
             join_transaction_mode="create_savepoint",
         )
+        session = maker()
         try:
-            yield session
+            yield session, maker
         finally:
             await session.close()
             await transaction.rollback()
     await engine.dispose()
+
+
+@pytest.fixture
+async def db_session(
+    db_bundle: tuple[AsyncSession, async_sessionmaker[AsyncSession]],
+) -> AsyncSession:
+    """A session whose writes are rolled back when the test ends.
+
+    It joins an outer transaction that is never committed, so tests can call
+    `commit()` freely and still leave the database exactly as they found it.
+    Without this, tests would have to clean up after each other and the first one
+    that failed would poison the rest of the run.
+    """
+    return db_bundle[0]
+
+
+@pytest.fixture
+def db_sessionmaker(
+    db_bundle: tuple[AsyncSession, async_sessionmaker[AsyncSession]],
+) -> async_sessionmaker[AsyncSession]:
+    return db_bundle[1]
