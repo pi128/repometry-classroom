@@ -81,6 +81,12 @@ Note the direction of the hazard: stale bytecode makes a restored file look
 **broken**, never fixed. A sabotage check that ends green is therefore always
 trustworthy; only an unexplained red needs a second look.
 
+**Sabotage one guard at a time.** Removing three at once during the pagination
+work produced a run that never terminated rather than one that went red — the
+page cap and the query-string handling protect each other, and without both the
+paginator re-read page one forever. A hung check tells you nothing and costs two
+minutes to notice.
+
 Applied so far — each of these was verified to fail when the relevant code was
 disabled:
 
@@ -122,3 +128,47 @@ disabled:
 - **Concurrent callbacks for the same state.** The single-use delete happens
   before the comparison so a race loses rather than double-signs-in, but two
   genuinely simultaneous requests are not exercised.
+
+
+## Phase 2
+
+| Level | Tests | Notes |
+|---|---|---|
+| Unit | `test_github_budget.py` | Two independent budgets from headers only; the floor; window rollover; per-user isolation |
+| Unit | `test_github_backoff.py` | The 403 split — secondary limit versus permissions; full jitter; bounded attempts |
+| Unit | `test_github_pagination.py` | Link parsing; the page cap reporting truncation; 304 as "unchanged" not "empty" |
+| Unit | `web/src/lib/time.test.ts` | Never-synced, staleness, clock skew |
+| Integration | `test_models_ingestion.py` | What the schema guarantees: unique node IDs, nullable authors, forks sharing a SHA |
+| Integration | `test_github_rest.py` | Conditional requests, ETag storage, the pre-flight budget refusal |
+| Integration | `test_github_graphql.py` | Failure inside a 200; partial data as failure; points recorded even when a query fails |
+| Integration | `test_repositories.py` | The picker, and the access check's negative cases |
+| Integration | `test_sync.py`, `test_scheduler.py` | The lock, run records, freshness, one broken repository not stopping the rest |
+| Integration | `test_pull_request_sync.py` | The watermark walk, the overlap, withdrawn review requests |
+| Integration | `test_issue_commit_sync.py` | Pull requests filtered out of the issues feed; merge flagging |
+| **Recorded** | `test_fixture_sync.py` | The whole pipeline over 200 real pull requests, 200 issue-feed items, 100 commits |
+| Component | `web/src/components/RepositoryList.test.tsx` | Empty, listed, syncing, failed, partially-read |
+
+### The recorded fixture is the one that finds things
+
+See ADR 0010. Hand-written fixtures agree with whatever the code assumes; the
+recording does not. It found two bugs within minutes — a truncation check reading
+the wrong field, and a fixture repository with issues disabled — and neither was
+reachable any other way.
+
+It is a snapshot and will drift. Re-record at the start of any phase that touches
+ingestion: `GH_TOKEN=$(gh auth token) uv run python scripts/record_fixture.py`.
+
+### Still not tested, deliberately
+
+- **Secondary rate limits and `Retry-After` against the live API.** Unchanged
+  since Phase 0: provoking them means abusing the API against repositories we do
+  not own. The backoff path is tested against recorded 403 and 429 responses, so
+  we have tested our *reaction* to a secondary limit without ever having seen one.
+- **A repository large enough to exhaust the hourly budget mid-sync.** The pause
+  path is unit-tested; nothing has run against a repository big enough to reach
+  it for real.
+- **Two syncs racing across processes.** The advisory lock is tested by taking it
+  and confirming the second attempt steps aside, which is the mechanism — but
+  everything runs in one process, so the lock has never arbitrated between two.
+- **The live OAuth round trip.** Still the one step no test substitutes for, and
+  still waiting on an OAuth App.

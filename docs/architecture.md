@@ -105,24 +105,61 @@ every user out during an outage.
 
 ## Sync lifecycle
 
-_Phase 2._
+```
+trigger (manual or scheduled)
+  │
+  ├─ pg_try_advisory_lock(2926, repository_id)   session-level, own connection
+  │     └─ already held → step aside, no run recorded
+  │
+  ├─ INSERT sync_runs (status=running)
+  │
+  ├─ repository metadata   REST, conditional
+  ├─ pull requests         GraphQL, UPDATED_AT desc, stop past the watermark
+  ├─ issues                REST, ?since, conditional, pull requests filtered out
+  └─ commits               REST, ?since, conditional, default branch
+  │
+  ├─ success → sync_cursors advance, repositories.last_synced_at set,
+  │            status=succeeded, stats_json records requests / 304s /
+  │            cache hit rate / anything truncated
+  └─ failure → cursors untouched, last_synced_at untouched,
+               status=failed with the error
+```
+
+The lock is **session-level**, on its own connection, because a sync commits as
+it goes — a transaction-level lock would release at the first of those commits.
+Its key is two integers because this database is shared with other projects and
+advisory locks have a single per-database namespace with no ownership.
+
+**Nothing that a failed run touched is treated as current.** The cursor does not
+advance, so the next run re-reads the window; `last_synced_at` does not advance,
+so the dashboard does not present a partial read as fresh.
+
+**Running out of budget is not a failure.** The scheduled job checks the floor
+before starting and skips, because a history full of red rows for a condition
+that clears by itself teaches everyone to ignore the colour.
 
 ## Rate limit and cache strategy
 
-_Phase 2 designs this. The constraints it has to satisfy are no longer assumptions
-— they were measured against the live API before any of it was designed, and the
-numbers are in [`github-api-findings.md`](github-api-findings.md). In short:_
+## Rate limit and cache strategy
 
-- _REST and GraphQL budgets are independent and must be tracked separately._
-- _A conditional REST request returns 304 at zero cost. This is what makes
-  re-syncing affordable on the REST side._
-- _GraphQL has no ETags at all. It is affordable for the opposite reason: a page
-  of 50 pull requests with their reviews and timeline events costs 1 point._
-- _The limiter reads `X-RateLimit-Remaining` from response headers. It must not
-  poll `/rate_limit`, which was measured reporting a full budget while the real
-  one drained._
-- _`/pulls` silently ignores `since`. Incremental PR sync orders by `UPDATED_AT`
-  descending and stops early._
+Built in Phase 2 against measurements taken first; the numbers are in
+[`github-api-findings.md`](github-api-findings.md).
+
+- REST and GraphQL budgets are tracked separately, both read from response
+  headers and from a query's own `rateLimit` block. Never from `/rate_limit`,
+  which was measured reporting a full budget while the real one drained.
+- A conditional REST request returns 304 at zero cost, page 2 included. That is
+  what makes re-syncing affordable on the REST side.
+- GraphQL has no ETags. It is affordable for the opposite reason: cost tracks
+  page size, not node count.
+- Below a configurable floor (default 500), sync work stops and interactive
+  requests continue. The budget a person needs is not the budget a background
+  job may finish.
+- A 403 is two different things. `Retry-After`, an exhausted primary budget, or
+  GitHub's own rate-limit wording mean wait; anything else is a permissions
+  refusal that retrying only spends budget on.
+- Page caps bound every walk, and a truncated run says so in its stats. A sync
+  that stops early without saying so reads as complete.
 
 ## Health and observability
 

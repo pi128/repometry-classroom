@@ -109,6 +109,10 @@ formatter redacts secrets even if one reaches a log line.
 | `GITHUB_CLIENT_SECRET` | Phase 1 | |
 | `SESSION_SECRET` | Phase 1 | `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `TOKEN_ENCRYPTION_KEY` | Phase 1 | `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
+| `SYNC_ENABLED` | no | `true` by default. Set `false` to stop the periodic sync. |
+| `SYNC_INTERVAL_MINUTES` | no | Default 60. |
+| `SYNC_MAX_PAGES` | no | Default 50. Pages per resource per run; truncation is reported, never silent. |
+| `RATE_LIMIT_FLOOR` | no | Default 500. Below this, sync stops and interactive requests continue. |
 
 ## Signing in
 
@@ -124,6 +128,27 @@ only an opaque session cookie. Revoking this application under
 next time the API talks to GitHub on your behalf.
 
 The only scope requested is `read:user`. This application never writes to GitHub.
+
+## Syncing a repository
+
+Signed in, add a repository as `owner/name` — any public one — and press **Sync
+now**. The sync reads pull requests, reviews, review requests, issues, and
+commits into this application's own database, and the row then shows when it was
+last read.
+
+Everything the dashboard will show comes from that database, never live from
+GitHub, so each repository displays its own freshness. "Never synced" and
+"2 days ago" are called out rather than shown in passing: stale data being
+mistaken for current data is the failure this project can most easily commit.
+
+A sync that could not read everything says so. Reaching a page cap, or finding a
+pull request with more reviews than one page holds, is reported as a partial read
+rather than quietly returning a smaller number.
+
+Periodic sync runs in the API process every `SYNC_INTERVAL_MINUTES` (default 60)
+and can be turned off with `SYNC_ENABLED=false`. **The API must run as a single
+worker** while it does — two workers would each start a scheduler. See
+`docs/architecture.md`.
 
 ## Tests
 

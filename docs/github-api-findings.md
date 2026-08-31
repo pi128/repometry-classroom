@@ -164,11 +164,45 @@ Flask satisfies "500+ pull requests" and would have failed us anyway: at 6% revi
 coverage, four of our seven metrics would have had almost no data, and the
 dashboard would have looked broken when it was working correctly.
 
-**Recommendation: `encode/httpx` as the primary fixture** — 1,295 merged PRs
-(comfortably over the threshold, small enough to sync fully and commit as a
-fixture), 76% reviewed, and enough bot-authored pull requests to exercise the bot
-exclusion list without drowning in them. **`astral-sh/ruff` as the Phase 5
-large-repo performance target**, at 12× the size.
+**This recommendation was wrong, and §10 explains why**: `encode/httpx` has
+issues disabled, so four of seven metrics would have had no data. Choosing on
+review coverage and never checking the other metrics' raw material is the same
+mistake as choosing on pull request count and never checking review coverage.
+
+**Corrected: `pydantic/pydantic` is the fixture** — 4,105 merged pull requests,
+5,723 real issues, 50% review coverage. **`astral-sh/ruff` remains the Phase 5
+large-repo target** (16,195 merged PRs, 89% reviewed, 8,275 issues).
+
+## 9. `totalCount` on a filtered connection counts everything
+
+Added 2026-08-31, found by running recorded data through the pipeline.
+
+`timelineItems(first: 50, itemTypes: [...])` returns a `totalCount` for **every
+event on the pull request**, not for the item types requested. Comparing it
+against the nodes returned — the obvious way to detect a truncated connection —
+marked **190 of 200** real pull requests as incomplete.
+
+Each connection's own `pageInfo.hasNextPage` is authoritative and is what the
+ingestion layer uses. `totalCount` is still requested, because it is genuinely
+useful as "how much conversation is on this pull request", but nothing decides
+truncation from it.
+
+## 10. `open_issues_count` includes pull requests, and issues can be off entirely
+
+Added 2026-08-31, found while recording a fixture.
+
+`encode/httpx` reports `open_issues_count: 143` and `has_issues: false`. It has
+**no issues at all**; the 143 are open pull requests, because that field counts
+both. Six hundred items pulled from its `/issues` endpoint contained not a single
+issue.
+
+Two consequences. `open_issues_count` cannot be used as an issue count anywhere.
+And a repository must be checked for `has_issues` before its issue metrics mean
+anything — a dashboard showing "0 issues, median lead time n/a" for a repository
+with issues *disabled* is correct and looks broken.
+
+This is also why the fixture repository changed from `encode/httpx` to
+`pydantic/pydantic`; see ADR 0010.
 
 ## What was not tested
 
