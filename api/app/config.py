@@ -55,8 +55,11 @@ class Settings(BaseSettings):
     # someone waiting on a page still has budget to spend.
     rate_limit_floor: int = 500
 
-    # Attempts per GitHub request, including the first.
+    # Attempts per GitHub request, including the first, and the backoff shape
+    # between them. Configurable so tests do not spend real seconds asleep.
     github_max_attempts: int = 5
+    github_retry_base_seconds: float = 1.0
+    github_retry_cap_seconds: float = 60.0
 
     # Typed optional so that a missing value produces our own error message
     # naming the variable and how to obtain it, rather than a pydantic

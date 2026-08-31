@@ -16,7 +16,7 @@ miss.
 """
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlencode
 
 from sqlalchemy import select, update
@@ -34,6 +34,33 @@ def url_cache_key(url: str, params: Mapping[str, Any] | None = None) -> str:
         query = urlencode(sorted((str(k), str(v)) for k, v in params.items()))
         url = f"{url}?{query}"
     return hash_secret(url)
+
+
+class EtagStoreLike(Protocol):
+    """What the fetcher needs from a cache."""
+
+    async def get(self, url_hash: str) -> str | None: ...
+    async def remember(self, url_hash: str, etag: str) -> None: ...
+    async def touch(self, url_hash: str) -> None: ...
+
+
+class NullEtagStore:
+    """Caches nothing.
+
+    For the one lookup that happens before a repository row exists -- checking
+    that `owner/name` is real before adding it. There is nothing to scope a cache
+    entry to at that point, and inventing a repository id to hang it off would
+    write a row that violates its own foreign key.
+    """
+
+    async def get(self, url_hash: str) -> str | None:
+        return None
+
+    async def remember(self, url_hash: str, etag: str) -> None:
+        return None
+
+    async def touch(self, url_hash: str) -> None:
+        return None
 
 
 class EtagStore:

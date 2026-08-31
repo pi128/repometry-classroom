@@ -40,6 +40,7 @@ async def _env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     from app.config import get_settings
     from app.crypto import reset_fernet_cache
     from app.db import dispose_engine
+    from app.github.deps import reset_budget_registry
 
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
@@ -48,14 +49,19 @@ async def _env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
     monkeypatch.setenv("TOKEN_ENCRYPTION_KEY", TEST_ENCRYPTION_KEY)
     monkeypatch.setenv("GITHUB_CLIENT_ID", "test-client-id")
     monkeypatch.setenv("GITHUB_CLIENT_SECRET", "test-client-secret")
+    # Retries still happen in tests; they just do not sleep for real seconds.
+    monkeypatch.setenv("GITHUB_RETRY_BASE_SECONDS", "0")
+    monkeypatch.setenv("GITHUB_RETRY_CAP_SECONDS", "0")
     get_settings.cache_clear()
     reset_fernet_cache()
     reset_rate_limits()
+    reset_budget_registry()
     await dispose_engine()
     yield
     get_settings.cache_clear()
     reset_fernet_cache()
     reset_rate_limits()
+    reset_budget_registry()
     await dispose_engine()
 
 
@@ -78,10 +84,15 @@ async def client(db_session: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
 
     app = create_app()
     app.dependency_overrides[get_session] = lambda: db_session
+    # ASGITransport does not run lifespan events, so the shared HTTP client the
+    # app would normally build at startup is created here instead. Without it,
+    # any endpoint that talks to GitHub fails on a missing app.state.
+    app.state.http = httpx.AsyncClient()
     async with httpx.AsyncClient(
         transport=ASGITransport(app=app), base_url=TEST_BASE_URL
     ) as client:
         yield client
+    await app.state.http.aclose()
 
 
 @pytest.fixture
@@ -98,6 +109,7 @@ def client_factory(db_session: AsyncSession) -> ClientFactory:
     def build(host: str = "127.0.0.1") -> httpx.AsyncClient:
         app = create_app()
         app.dependency_overrides[get_session] = lambda: db_session
+        app.state.http = httpx.AsyncClient()
         return httpx.AsyncClient(
             transport=ASGITransport(app=app, client=(host, 12345)),
             base_url=TEST_BASE_URL,

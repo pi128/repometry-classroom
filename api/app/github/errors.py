@@ -20,6 +20,15 @@ class TokenRevokedError(GithubError):
     """
 
 
+class ResourceNotFoundError(GithubError):
+    """GitHub returned 404.
+
+    Distinct from a generic failure because 404 is an *answer*: the repository
+    does not exist, or this token cannot see it. Callers act on that -- it is how
+    an access check says no -- where a generic error only says try again later.
+    """
+
+
 class RateLimitExceededError(GithubError):
     """The hourly budget is spent. Carries when it refills."""
 

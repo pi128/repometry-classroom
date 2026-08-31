@@ -32,3 +32,26 @@ async def revoke_local_access(session: AsyncSession, user: User, *, reason: str)
     await end_all_sessions_for_user(session, user.id)
     await session.commit()
     log.info("access_revoked", user_id=user.id, reason=reason)
+
+
+async def resolve_token(session: AsyncSession, user: User) -> str:
+    """The user's GitHub token in plaintext, or raise having cleaned up.
+
+    Both failure modes end the same way -- no usable token, every session gone,
+    sign in again -- but they are reached differently and logged differently, so
+    the logs can say which happened.
+    """
+    from app.crypto import TokenDecryptionError, decrypt_token
+
+    if user.access_token_encrypted is None:
+        raise NoUsableTokenError("no stored token for this user")
+
+    try:
+        return decrypt_token(user.access_token_encrypted)
+    except TokenDecryptionError:
+        await revoke_local_access(session, user, reason="undecryptable_token")
+        raise NoUsableTokenError("stored token could not be decrypted") from None
+
+
+class NoUsableTokenError(RuntimeError):
+    """There is no token we can act with. The caller must sign the user out."""

@@ -15,13 +15,19 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import Settings, get_settings, require_auth_settings
 from app.db import dispose_engine
+from app.github.deps import new_http_client
 from app.logging import configure_logging
-from app.routers import auth, health, me
+from app.routers import auth, health, me, repositories
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # One HTTP client for the process. A client per request would open a fresh
+    # TLS connection to api.github.com every time, which across a sync of
+    # several hundred pages is most of the wall clock.
+    app.state.http = new_http_client()
     yield
+    await app.state.http.aclose()
     # Close pooled connections on shutdown rather than leaving them to be
     # reclaimed by the garbage collector.
     await dispose_engine()
@@ -49,4 +55,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(me.router)
+    app.include_router(repositories.router)
     return app

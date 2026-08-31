@@ -21,10 +21,11 @@ import structlog
 
 from app.github.backoff import RetryPolicy, classify
 from app.github.budget import REST, RateLimitBudget
-from app.github.cache import EtagStore, url_cache_key
+from app.github.cache import EtagStoreLike, url_cache_key
 from app.github.errors import (
     GithubError,
     RateLimitExceededError,
+    ResourceNotFoundError,
     RetriesExhaustedError,
     TokenRevokedError,
 )
@@ -63,7 +64,7 @@ class RestFetcher:
         http: httpx.AsyncClient,
         token: str,
         budget: RateLimitBudget,
-        store: EtagStore,
+        store: EtagStoreLike,
         policy: RetryPolicy | None = None,
         sleeper: Sleeper | None = None,
         rng: Random | None = None,
@@ -124,6 +125,9 @@ class RestFetcher:
 
             if response.status_code == httpx.codes.UNAUTHORIZED:
                 raise TokenRevokedError("GitHub rejected the stored token")
+
+            if response.status_code == httpx.codes.NOT_FOUND:
+                raise ResourceNotFoundError(f"GET {url} returned 404")
 
             if response.is_success:
                 returned = response.headers.get("etag")
