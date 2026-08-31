@@ -13,21 +13,33 @@ in it rather than a log line somebody has to still have.
 """
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 import structlog
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.github.cache import EtagStore
 from app.github.errors import GithubError, RateLimitExceededError
+from app.github.graphql import GraphqlClient
 from app.github.rest import RestFetcher
 from app.models import Repository, SyncCursor
+from app.services.pull_requests import sync_pull_requests
 from app.services.repositories import parse_facts, upsert_repository
 from app.services.sync_runs import finish_run, repository_lock, start_run
 
 log = structlog.get_logger(__name__)
+
+#: How far the watermark is rewound before each incremental read.
+#:
+#: A pull request updated while the previous run was in flight can be written to
+#: GitHub after we passed its position in the ordering but before the run
+#: finished, so a watermark set to exactly where we stopped would step over it
+#: and nothing would ever come back for it. Overlapping is safe because every
+#: write is an upsert on the node ID: re-reading a record rewrites the same row.
+WATERMARK_OVERLAP = timedelta(minutes=5)
 
 
 @dataclass
@@ -83,6 +95,16 @@ async def sync_repository_metadata(
     stats.resources["repository"] = {"changed": True}
 
 
+async def read_cursor(session: AsyncSession, repository_id: int, resource: str) -> datetime | None:
+    """The last watermark for a resource, already rewound by the overlap."""
+    watermark = await session.scalar(
+        select(SyncCursor.watermark_at).where(
+            SyncCursor.repository_id == repository_id, SyncCursor.resource == resource
+        )
+    )
+    return watermark - WATERMARK_OVERLAP if watermark else None
+
+
 async def touch_cursor(
     session: AsyncSession, repository_id: int, resource: str, watermark: datetime
 ) -> None:
@@ -108,6 +130,7 @@ async def run_sync(
     budget: Any,
     repository: Repository,
     trigger: str,
+    max_pages: int = 50,
 ) -> dict[str, Any]:
     """Sync one repository, start to finish.
 
@@ -133,9 +156,25 @@ async def run_sync(
         )
         stats = SyncStats()
 
+        gql = GraphqlClient(http=http, token=token, budget=budget)
+
         try:
             await sync_repository_metadata(session, fetcher, repository, stats)
             await touch_cursor(session, repository.id, "repository", datetime.now(UTC))
+
+            since = await read_cursor(session, repository.id, "pull_requests")
+            pull_requests = await sync_pull_requests(
+                session, gql, repository, since=since, max_pages=max_pages
+            )
+            stats.resources["pull_requests"] = pull_requests.as_json()
+            stats.truncated.extend(pull_requests.truncated)
+            if pull_requests.newest_updated_at is not None:
+                await touch_cursor(
+                    session,
+                    repository.id,
+                    "pull_requests",
+                    pull_requests.newest_updated_at,
+                )
         except (GithubError, RateLimitExceededError) as exc:
             # The cursor is deliberately not advanced. A failed run that moved
             # the watermark would skip everything between the last success and

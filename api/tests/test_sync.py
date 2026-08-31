@@ -51,7 +51,35 @@ def repo_payload(branch: str = "master") -> dict[str, object]:
     }
 
 
+def mock_empty_graphql() -> None:
+    """Every sync now reads pull requests too. These tests are about the run
+    machinery rather than the contents, so GraphQL answers with nothing."""
+    respx.post("https://api.github.com/graphql").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": {
+                    "rateLimit": {
+                        "limit": 5000,
+                        "cost": 1,
+                        "remaining": 4900,
+                        "resetAt": (datetime.now(UTC) + timedelta(minutes=30)).isoformat(),
+                        "nodeCount": 0,
+                    },
+                    "repository": {
+                        "pullRequests": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [],
+                        }
+                    },
+                }
+            },
+        )
+    )
+
+
 def mock_sign_in() -> None:
+    mock_empty_graphql()
     respx.post("https://github.com/login/oauth/access_token").mock(
         return_value=httpx.Response(200, json={"access_token": TOKEN, "scope": "read:user"})
     )
@@ -291,6 +319,9 @@ async def test_runs_are_listed_newest_first(
 
     assert len(runs) == 2
     assert runs[0]["started_at"] >= runs[1]["started_at"]
+    # And strictly newest-first even when the timestamps tie, which they do
+    # whenever two runs share a transaction: Postgres now() is transaction time.
+    assert runs[0]["id"] > runs[1]["id"]
 
 
 async def test_syncing_a_repository_you_cannot_see_is_a_404(

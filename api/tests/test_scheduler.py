@@ -44,6 +44,32 @@ def repo_payload(owner: str, name: str, node: str) -> dict[str, object]:
     }
 
 
+def mock_empty_graphql() -> None:
+    """These tests are about which repositories run, not what they contain."""
+    respx.post("https://api.github.com/graphql").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": {
+                    "rateLimit": {
+                        "limit": 5000,
+                        "cost": 1,
+                        "remaining": 4900,
+                        "resetAt": (datetime.now(UTC) + timedelta(minutes=30)).isoformat(),
+                        "nodeCount": 0,
+                    },
+                    "repository": {
+                        "pullRequests": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [],
+                        }
+                    },
+                }
+            },
+        )
+    )
+
+
 async def make_user(session: AsyncSession, login: str, *, with_token: bool = True) -> User:
     actor = GithubActor(github_node_id=f"U_{login}", login=login)
     session.add(actor)
@@ -75,6 +101,7 @@ async def make_repo(
 async def test_it_syncs_repositories_that_have_someone_to_sync_them_as(
     db_session: AsyncSession, db_sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
+    mock_empty_graphql()
     user = await make_user(db_session, "octocat")
     await make_repo(db_session, "encode", "httpx", "R_1", user)
     await db_session.commit()
@@ -100,6 +127,7 @@ async def test_a_repository_nobody_added_is_left_alone(
     db_session: AsyncSession, db_sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
     """There is no token to act with, so there is nothing to do."""
+    mock_empty_graphql()
     await make_repo(db_session, "encode", "orphan", "R_orphan", None)
     await db_session.commit()
 
@@ -117,6 +145,7 @@ async def test_a_revoked_owner_does_not_stop_the_other_repositories(
     db_session: AsyncSession, db_sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
     """The failure mode worth designing against: one broken entry freezing everyone."""
+    mock_empty_graphql()
     revoked = await make_user(db_session, "gone", with_token=False)
     healthy = await make_user(db_session, "octocat")
     await make_repo(db_session, "a", "stale", "R_stale", revoked)
@@ -145,6 +174,7 @@ async def test_a_revoked_owner_does_not_stop_the_other_repositories(
 async def test_one_repository_failing_does_not_stop_the_next(
     db_session: AsyncSession, db_sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
+    mock_empty_graphql()
     user = await make_user(db_session, "octocat")
     await make_repo(db_session, "a", "broken", "R_broken", user)
     await make_repo(db_session, "encode", "httpx", "R_ok", user)
@@ -177,6 +207,7 @@ async def test_a_spent_budget_skips_without_recording_a_failure(
     Recording it as one would fill the run history with red rows for a condition
     that clears by itself, and train everyone to ignore the colour.
     """
+    mock_empty_graphql()
     user = await make_user(db_session, "octocat")
     await make_repo(db_session, "encode", "httpx", "R_1", user)
     await db_session.commit()

@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import RequiredSession
 from app.auth.revocation import NoUsableTokenError, resolve_token
+from app.config import get_settings
 from app.db import get_engine, get_session
 from app.github.cache import EtagStore, NullEtagStore
 from app.github.deps import get_budget_registry, get_http, retry_policy
@@ -302,6 +303,7 @@ async def trigger_sync(
             budget=get_budget_registry().for_user(user_session.user.id),
             repository=repository,
             trigger="manual",
+            max_pages=get_settings().sync_max_pages,
         )
     except SyncSkippedError as exc:
         raise HTTPException(

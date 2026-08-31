@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.auth.revocation import NoUsableTokenError, resolve_token
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.github.budget import REST
 from app.github.deps import get_budget_registry
 from app.github.errors import GithubError
@@ -32,6 +32,7 @@ async def sync_due_repositories(
     engine: AsyncEngine,
     http: object,
     trigger: str = "scheduled",
+    settings: Settings | None = None,
 ) -> int:
     """Sync every repository that has someone to sync it as. Returns how many ran.
 
@@ -40,6 +41,7 @@ async def sync_due_repositories(
     because the alternative is that a single broken entry silently freezes
     everyone else's data.
     """
+    settings = settings or get_settings()
     ran = 0
     async with sessionmaker() as session:
         repositories = list(
@@ -90,6 +92,7 @@ async def sync_due_repositories(
                     budget=budget,
                     repository=fresh,
                     trigger=trigger,
+                    max_pages=settings.sync_max_pages,
                 )
                 ran += 1
             except SyncSkippedError:
@@ -116,7 +119,12 @@ def build_scheduler(
         sync_due_repositories,
         "interval",
         minutes=settings.sync_interval_minutes,
-        kwargs={"sessionmaker": sessionmaker, "engine": engine, "http": http},
+        kwargs={
+            "sessionmaker": sessionmaker,
+            "engine": engine,
+            "http": http,
+            "settings": settings,
+        },
         id="sync_due_repositories",
         # If a run overruns the interval, skip the missed tick rather than
         # stacking. The advisory lock would refuse the duplicate anyway; not

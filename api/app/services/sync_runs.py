@@ -89,10 +89,18 @@ async def finish_run(
 async def recent_runs(
     session: AsyncSession, repository_id: int, *, limit: int = 10
 ) -> list[SyncRun]:
+    """Most recent first, with the row id breaking ties.
+
+    `started_at` alone is not enough. It defaults to Postgres `now()`, which is
+    the *transaction* start time rather than the statement's -- so two runs
+    recorded inside one transaction carry the identical timestamp and "the latest
+    run" becomes whichever the planner happened to return. The id is monotonic
+    and settles it.
+    """
     result = await session.scalars(
         select(SyncRun)
         .where(SyncRun.repository_id == repository_id)
-        .order_by(desc(SyncRun.started_at))
+        .order_by(desc(SyncRun.started_at), desc(SyncRun.id))
         .limit(limit)
     )
     return list(result)
