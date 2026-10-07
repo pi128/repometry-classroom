@@ -1,6 +1,6 @@
 # Phase 3 — Metrics: design
 
-Status: draft for review, 2026-09-30.
+Status: approved 2026-10-07. Plan: docs/superpowers/plans/2026-10-07-phase-3-metrics.md
 
 ## What this phase delivers
 
