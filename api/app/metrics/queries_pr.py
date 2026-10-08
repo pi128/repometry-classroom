@@ -146,3 +146,57 @@ async def review_participation(
     )
     samples = [Sample(f"#{n}", at, float(count)) for n, at, count in rows.all()]
     return MetricSamples(samples, {"bot_authored": await _bot_authored(session, merged, logins)})
+
+
+async def time_to_first_review(
+    session: AsyncSession, repo_id: int, window: Window, logins: frozenset[str]
+) -> MetricSamples:
+    reviews = qualifying_reviews(repo_id, logins)
+    first = (
+        select(reviews.c.pull_request_id, func.min(reviews.c.submitted_at).label("first_at"))
+        .group_by(reviews.c.pull_request_id)
+        .subquery("first_review")
+    )
+    # Reviewed while still a draft: the reviewer responded before the clock
+    # started, which is a wait of zero, not a negative one.
+    seconds = func.greatest(extract("epoch", first.c.first_at - _start()), 0)
+    in_repo = PullRequest.repository_id == repo_id
+    rows = await session.execute(
+        _human_prs(
+            and_(in_repo, _in(first.c.first_at, window)),
+            logins,
+            PullRequest.number,
+            first.c.first_at,
+            seconds,
+        )
+        .join(first, first.c.pull_request_id == PullRequest.id)
+        .order_by(PullRequest.number)
+    )
+    samples = [Sample(f"#{n}", at, float(s)) for n, at, s in rows.all()]
+
+    never_reviewed = PullRequest.id.not_in(select(first.c.pull_request_id))
+    merged = _merged_in(repo_id, window)
+    merged_unreviewed = await session.scalar(
+        _human_prs(and_(merged, never_reviewed), logins, func.count())
+    )
+    waiting = await session.scalar(
+        _human_prs(
+            and_(
+                in_repo,
+                PullRequest.state == "OPEN",
+                PullRequest.is_draft.is_(False),
+                never_reviewed,
+            ),
+            logins,
+            func.count(),
+        )
+    )
+    return MetricSamples(
+        samples,
+        {
+            "merged_unreviewed": int(merged_unreviewed or 0),
+            "awaiting_first_review": int(waiting or 0),
+            # Bot PRs merged in the window: the same population as merged_unreviewed.
+            "bot_authored": await _bot_authored(session, merged, logins),
+        },
+    )
