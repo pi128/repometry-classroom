@@ -252,7 +252,7 @@ async def get_repository(
     return RepositoryOut.of(repository)
 
 
-async def _authorized_repository(
+async def authorized_repository(
     repository_id: int,
     user_session: RequiredSession,
     db: AsyncSession,
@@ -292,7 +292,7 @@ async def trigger_sync(
     scheduler already covers unattended runs. This becomes a queued job when
     pull request ingestion makes it long enough to outlast a request.
     """
-    repository, token = await _authorized_repository(repository_id, user_session, db, http)
+    repository, token = await authorized_repository(repository_id, user_session, db, http)
 
     try:
         await run_sync(
@@ -326,7 +326,7 @@ async def list_syncs(
     db: Annotated[AsyncSession, Depends(get_session)],
     http: Annotated[httpx.AsyncClient, Depends(get_http)],
 ) -> list[SyncRunOut]:
-    repository, _ = await _authorized_repository(repository_id, user_session, db, http)
+    repository, _ = await authorized_repository(repository_id, user_session, db, http)
     return [_run_out(run) for run in await recent_runs(db, repository.id)]
 
 
