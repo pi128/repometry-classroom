@@ -58,3 +58,16 @@ def weeks_in(window: Window) -> list[date]:
         weeks.append(current)
         current += timedelta(days=7)
     return weeks
+
+
+def whole_weeks(window: Window) -> tuple[datetime, datetime] | None:
+    """`[start, end)` covering only ISO weeks that lie wholly inside the window.
+
+    `start` is the first Monday 00:00 UTC at or after `since`, `end` the last
+    Monday 00:00 UTC at or before `until`. None when no whole week fits.
+    """
+    since, until = window.since, window.until
+    monday = datetime.combine(week_start(since), datetime.min.time(), tzinfo=UTC)
+    start = monday if monday == since else monday + timedelta(days=7)
+    end = datetime.combine(week_start(until), datetime.min.time(), tzinfo=UTC)
+    return (start, end) if start < end else None

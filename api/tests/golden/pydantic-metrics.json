@@ -1278,6 +1278,7 @@
         "suppressed": false
       },
       "counts": {
+        "bot_commits": 9,
         "unattributed": 0
       },
       "share": null,

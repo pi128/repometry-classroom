@@ -19,24 +19,31 @@ from sqlalchemy.orm import aliased
 
 from app.metrics.bots import BOT_EMAIL_LIKE, human_author, is_human
 from app.metrics.samples import MetricSamples, Sample
-from app.metrics.window import Window
+from app.metrics.window import Window, whole_weeks
 from app.models import Commit, GithubActor, Issue
 
 
 async def commit_frequency(
     session: AsyncSession, repo_id: int, window: Window, logins: frozenset[str]
 ) -> MetricSamples:
+    # Only ISO weeks wholly inside the window: an edge week the window cuts
+    # through would undercount, yet still enter the distribution.
+    span = whole_weeks(window)
+    if span is None:
+        return MetricSamples([], {"unattributed": 0, "bot_commits": 0})
+    start, end = span
     author = aliased(GithubActor)
-    email = func.lower(Commit.author_email)
+    email = func.nullif(func.lower(Commit.author_email), "")
     identity = func.coalesce(cast(Commit.author_id, String), email)
     label = func.coalesce(author.login, email)
     week = func.date_trunc("week", func.timezone("UTC", Commit.authored_at))
     scope = and_(
         Commit.repository_id == repo_id,
         Commit.is_merge.is_(False),
-        Commit.authored_at >= window.since,
-        Commit.authored_at < window.until,
+        Commit.authored_at >= start,
+        Commit.authored_at < end,
     )
+    bot_email = and_(email.is_not(None), email.like(BOT_EMAIL_LIKE))
     rows = await session.execute(
         select(label, week, func.count())
         .select_from(Commit)
@@ -45,7 +52,7 @@ async def commit_frequency(
             scope,
             identity.is_not(None),
             or_(Commit.author_id.is_(None), is_human(author, logins)),
-            or_(Commit.author_email.is_(None), ~email.like(BOT_EMAIL_LIKE)),
+            ~bot_email,
         )
         .group_by(identity, label, week)
         .order_by(week, label)
@@ -61,9 +68,20 @@ async def commit_frequency(
     unattributed = await session.scalar(
         select(func.count())
         .select_from(Commit)
-        .where(scope, Commit.author_id.is_(None), Commit.author_email.is_(None))
+        .where(scope, Commit.author_id.is_(None), email.is_(None))
     )
-    return MetricSamples(samples, {"unattributed": int(unattributed or 0)})
+    bots = await session.scalar(
+        select(func.count())
+        .select_from(Commit)
+        .outerjoin(author, author.id == Commit.author_id)
+        .where(
+            scope,
+            or_(and_(Commit.author_id.is_not(None), ~is_human(author, logins)), bot_email),
+        )
+    )
+    return MetricSamples(
+        samples, {"unattributed": int(unattributed or 0), "bot_commits": int(bots or 0)}
+    )
 
 
 async def issue_lead_time(
