@@ -46,7 +46,8 @@ async def build_golden(session: AsyncSession) -> dict[str, Any]:
                     else None
                 ),
                 "samples": [
-                    {"key": s.key, "at": s.at.isoformat(), "value": s.value} for s in r.samples
+                    {"key": s.key, "at": s.at.astimezone(UTC).isoformat(), "value": s.value}
+                    for s in r.samples
                 ],
             }
             for r in results

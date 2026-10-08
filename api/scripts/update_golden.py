@@ -25,15 +25,17 @@ async def main() -> None:
     if not url:
         sys.exit("set TEST_DATABASE_URL (source .env first)")
     engine = create_async_engine(url)
-    async with engine.connect() as connection:
-        transaction = await connection.begin()
-        session = AsyncSession(bind=connection, join_transaction_mode="create_savepoint")
-        try:
-            golden = await build_golden(session)
-        finally:
-            await session.close()
-            await transaction.rollback()
-    await engine.dispose()
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            session = AsyncSession(bind=connection, join_transaction_mode="create_savepoint")
+            try:
+                golden = await build_golden(session)
+            finally:
+                await session.close()
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
 
     GOLDEN_PATH.parent.mkdir(exist_ok=True)
     GOLDEN_PATH.write_text(json.dumps(golden, indent=2, sort_keys=False) + "\n")
