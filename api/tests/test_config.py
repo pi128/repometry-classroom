@@ -104,3 +104,21 @@ def test_startup_passes_when_everything_is_configured() -> None:
     from app.config import require_auth_settings
 
     require_auth_settings(Settings(_env_file=None))
+
+
+def test_bot_logins_are_comma_separated_and_case_insensitive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.config import get_settings
+
+    monkeypatch.setenv("BOT_LOGINS", " Pre-Commit-CI , renovate ,,")
+    get_settings.cache_clear()
+    assert get_settings().bot_logins == ["pre-commit-ci", "renovate"]
+
+
+def test_bot_logins_default_names_the_untyped_bots(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import get_settings
+
+    monkeypatch.delenv("BOT_LOGINS", raising=False)
+    get_settings.cache_clear()
+    assert get_settings().bot_logins == ["pre-commit-ci", "codecov"]
