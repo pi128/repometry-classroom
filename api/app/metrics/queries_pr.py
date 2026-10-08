@@ -87,13 +87,15 @@ async def cycle_time(
     samples = [Sample(f"#{n}", at, float(s)) for n, at, s in rows.all()]
 
     closed_unmerged = await session.scalar(
-        select(func.count())
-        .select_from(PullRequest)
-        .where(
-            PullRequest.repository_id == repo_id,
-            PullRequest.merged_at.is_(None),
-            PullRequest.closed_at.is_not(None),
-            _in(PullRequest.closed_at, window),
+        _human_prs(
+            and_(
+                PullRequest.repository_id == repo_id,
+                PullRequest.merged_at.is_(None),
+                PullRequest.closed_at.is_not(None),
+                _in(PullRequest.closed_at, window),
+            ),
+            logins,
+            func.count(),
         )
     )
     return MetricSamples(

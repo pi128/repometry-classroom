@@ -117,3 +117,15 @@ async def test_participation_counts_distinct_people_and_keeps_zero(
 
     result = await review_participation(db_session, repo.id, WINDOW, LOGINS)
     assert {s.key: s.value for s in result.samples} == {"#1": 2, "#2": 0}
+
+
+async def test_closed_unmerged_count_ignores_bot_authored_prs(db_session: AsyncSession) -> None:
+    b = Builder(db_session)
+    repo = await b.repo()
+    alice = await b.actor("alice")
+    bot = await b.actor("dependabot[bot]", bot=True)
+    await b.pr(repo, 1, author=alice, closed=T0 + H)
+    await b.pr(repo, 2, author=bot, closed=T0 + H)
+
+    result = await cycle_time(db_session, repo.id, WINDOW, LOGINS)
+    assert result.counts["closed_unmerged"] == 1
