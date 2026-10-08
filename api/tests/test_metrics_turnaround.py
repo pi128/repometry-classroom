@@ -90,4 +90,37 @@ async def test_turnaround_from_the_database(db_session: AsyncSession) -> None:
     result = await review_turnaround(db_session, repo.id, window, frozenset())
 
     assert [(s.key, s.value, s.group) for s in result.samples] == [("#7 @bob", 7200.0, "bob")]
-    assert result.counts == {"outstanding": 0, "team_requests": 1}
+    assert result.counts == {"outstanding": 0, "team_requests": 1, "bot_authored": 0}
+
+
+async def test_a_self_review_does_not_answer_a_request(db_session: AsyncSession) -> None:
+    b = Builder(db_session)
+    repo = await b.repo()
+    alice = await b.actor("alice")
+    pr = await b.pr(repo, 7, author=alice, created=T0)
+    await b.request(pr, alice, T0)
+    await b.review(pr, alice, T0 + H)
+
+    window = Window.build(T0 - timedelta(days=1), T0 + timedelta(days=30))
+    result = await review_turnaround(db_session, repo.id, window, frozenset())
+
+    assert result.samples == []
+    assert result.counts["outstanding"] == 1
+
+
+async def test_bot_authored_pull_requests_are_counted_not_measured(
+    db_session: AsyncSession,
+) -> None:
+    b = Builder(db_session)
+    repo = await b.repo()
+    dependabot = await b.actor("dependabot", bot=True)
+    bob = await b.actor("bob")
+    pr = await b.pr(repo, 8, author=dependabot, created=T0)
+    await b.request(pr, bob, T0)
+    await b.review(pr, bob, T0 + H)
+
+    window = Window.build(T0 - timedelta(days=1), T0 + timedelta(days=30))
+    result = await review_turnaround(db_session, repo.id, window, frozenset())
+
+    assert result.samples == []
+    assert result.counts["bot_authored"] == 1

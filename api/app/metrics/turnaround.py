@@ -25,7 +25,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.metrics.bots import is_human
+from app.metrics.bots import human_author, is_human
 from app.metrics.samples import MetricSamples, Sample
 from app.metrics.window import Window
 from app.models import GithubActor, PullRequest, Review, ReviewRequest
@@ -80,6 +80,7 @@ async def review_turnaround(
     session: AsyncSession, repo_id: int, window: Window, logins: frozenset[str]
 ) -> MetricSamples:
     reviewer = aliased(GithubActor)
+    author = aliased(GithubActor)
     request_rows = await session.execute(
         select(
             ReviewRequest.pull_request_id,
@@ -92,7 +93,12 @@ async def review_turnaround(
         )
         .join(PullRequest, PullRequest.id == ReviewRequest.pull_request_id)
         .join(reviewer, reviewer.id == ReviewRequest.reviewer_id)
-        .where(PullRequest.repository_id == repo_id, is_human(reviewer, logins))
+        .outerjoin(author, author.id == PullRequest.author_id)
+        .where(
+            PullRequest.repository_id == repo_id,
+            is_human(reviewer, logins),
+            human_author(author, PullRequest.author_id, logins),
+        )
     )
     requests = [
         RequestRow(pr_id, number, reviewer_id, login, requested, removed, state == "OPEN")
@@ -106,6 +112,7 @@ async def review_turnaround(
             PullRequest.repository_id == repo_id,
             Review.submitted_at.is_not(None),
             Review.reviewer_id.is_not(None),
+            Review.reviewer_id.is_distinct_from(PullRequest.author_id),
         )
     )
     reviews: dict[tuple[int, int], list[datetime]] = defaultdict(list)
@@ -127,17 +134,39 @@ async def review_turnaround(
         key=lambda s: (s.at, s.key),
     )
 
+    in_window = and_(
+        ReviewRequest.requested_at >= window.since, ReviewRequest.requested_at < window.until
+    )
     team = await session.scalar(
         select(func.count())
         .select_from(ReviewRequest)
         .join(PullRequest, PullRequest.id == ReviewRequest.pull_request_id)
+        .outerjoin(author, author.id == PullRequest.author_id)
         .where(
             PullRequest.repository_id == repo_id,
             ReviewRequest.reviewer_id.is_(None),
-            and_(
-                ReviewRequest.requested_at >= window.since,
-                ReviewRequest.requested_at < window.until,
-            ),
+            human_author(author, PullRequest.author_id, logins),
+            in_window,
         )
     )
-    return MetricSamples(samples, {"outstanding": outstanding, "team_requests": int(team or 0)})
+    bot_authored = await session.scalar(
+        select(func.count())
+        .select_from(ReviewRequest)
+        .join(PullRequest, PullRequest.id == ReviewRequest.pull_request_id)
+        .join(reviewer, reviewer.id == ReviewRequest.reviewer_id)
+        .join(author, author.id == PullRequest.author_id)
+        .where(
+            PullRequest.repository_id == repo_id,
+            is_human(reviewer, logins),
+            ~is_human(author, logins),
+            in_window,
+        )
+    )
+    return MetricSamples(
+        samples,
+        {
+            "outstanding": outstanding,
+            "team_requests": int(team or 0),
+            "bot_authored": int(bot_authored or 0),
+        },
+    )
