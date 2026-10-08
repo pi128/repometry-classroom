@@ -46,14 +46,13 @@ describe('signed in', () => {
     expect(screen.queryByRole('link', { name: /sign in/i })).not.toBeInTheDocument()
   })
 
-  it('does not pretend a dashboard exists', async () => {
-    // Phase 2 added repository syncing, so the claim changed from "nothing has
-    // been read" to "there is nothing to look at yet". Both are honest; a
-    // placeholder chart would not be.
+  it('points at the metrics view without drawing anything of its own', async () => {
+    // The page claims only what exists: with no ?repo= it shows the repository
+    // list and says where metrics open from, never a placeholder chart.
     mockApi({ me: new Response(JSON.stringify(SIGNED_IN)) })
     renderWithClient(<App />)
-    expect(await screen.findByText(/not built yet/i)).toBeInTheDocument()
-    expect(screen.getByText(/nothing to look at/i)).toBeInTheDocument()
+    expect(await screen.findByText(/Open a repository.s metrics/i)).toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })
 
   it('signs out and returns to the signed-out state', async () => {

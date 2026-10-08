@@ -45,14 +45,22 @@ export default function RepositoryRow({ repository }: { repository: Repository }
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={() => sync.mutate(repository.id)}
-        disabled={sync.isPending}
-        className="self-start rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-50 sm:self-auto"
-      >
-        {sync.isPending ? 'Syncing…' : 'Sync now'}
-      </button>
+      <div className="flex gap-2 self-start sm:self-auto">
+        <a
+          href={`?repo=${repository.id}`}
+          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100"
+        >
+          View metrics
+        </a>
+        <button
+          type="button"
+          onClick={() => sync.mutate(repository.id)}
+          disabled={sync.isPending}
+          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-50"
+        >
+          {sync.isPending ? 'Syncing…' : 'Sync now'}
+        </button>
+      </div>
     </li>
   )
 }

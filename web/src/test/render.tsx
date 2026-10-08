@@ -17,6 +17,7 @@ interface RouteResponses {
   suggestions?: Response
   addRepository?: Response | (() => Response)
   sync?: Response | (() => Response)
+  metrics?: Response | (() => Response)
 }
 
 function pick(value: Response | (() => Response) | undefined, fallback: Response): Response {
@@ -38,6 +39,9 @@ export function mockApi(routes: RouteResponses) {
     calls.push(`${init?.method ?? 'GET'} ${url}`)
     if (url.includes('/api/me')) {
       return pick(routes.me, new Response('', { status: 401 }))
+    }
+    if (url.includes('/metrics')) {
+      return pick(routes.metrics, new Response(JSON.stringify(METRICS_REPORT)))
     }
     if (url.includes('/sync')) {
       return pick(routes.sync, new Response(JSON.stringify(SYNC_RUN), { status: 200 }))
@@ -88,4 +92,52 @@ export const SIGNED_IN = {
   login: 'octocat',
   avatar_url: 'https://avatars.githubusercontent.com/u/583',
   scopes: 'read:user',
+}
+
+const week = (w: string, n: number, median: number | null) => ({
+  week: w,
+  n,
+  median,
+  p75: median === null ? null : median * 2,
+  suppressed: median === null,
+})
+
+const metric = (key: string, unit: string, median: number | null, n: number) => ({
+  key,
+  unit,
+  summary: { n, median, p75: median === null ? null : median * 2, suppressed: median === null },
+  weekly: [week('2026-08-17', 6, median), week('2026-08-24', 2, null)],
+  counts: {} as Record<string, number>,
+  by_reviewer: null as unknown,
+  share: null as unknown,
+})
+
+export const METRICS_REPORT = {
+  repository_id: 1,
+  owner: 'pydantic',
+  name: 'pydantic',
+  since: '2026-06-02T00:00:00Z',
+  until: '2026-08-31T00:00:00Z',
+  last_synced_at: new Date(Date.now() - 3600_000).toISOString(),
+  metrics: [
+    { ...metric('cycle_time', 'seconds', 7200, 100), counts: { closed_unmerged: 3 } },
+    metric('time_to_first_review', 'seconds', 1800, 90),
+    {
+      ...metric('review_turnaround', 'seconds', 3600, 40),
+      by_reviewer: [
+        { login: 'bob', n: 12, median: 3600, p75: 7200, suppressed: false },
+        { login: 'carol', n: 2, median: null, p75: null, suppressed: true },
+      ],
+    },
+    metric('pr_size', 'lines', 150, 100),
+    metric('commit_frequency', 'commits', 3, 30),
+    {
+      ...metric('issue_lead_time', 'seconds', null, 3),
+      counts: { closed_duplicate: 4 },
+    },
+    {
+      ...metric('review_participation', 'reviewers', 1, 100),
+      share: { n: 100, value: 0.62, suppressed: false },
+    },
+  ],
 }

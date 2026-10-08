@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import AddRepository from './components/AddRepository'
 import AuthNotice from './components/AuthNotice'
+import MetricsView from './components/MetricsView'
 import RepositoryList from './components/RepositoryList'
 import SignInPanel from './components/SignInPanel'
 import UserBadge from './components/UserBadge'
@@ -9,15 +10,17 @@ import { useMe } from './hooks/useMe'
 import { fetchHealth } from './lib/api'
 
 /**
- * Phase 2 shell.
+ * Phase 3 shell.
  *
  * Signed out, it offers sign-in. Signed in, it lists repositories, says when each
- * was last read, and lets one be synced now. There is still no dashboard and no
- * sample chart: a fake number that looks real in a demo is worse than an empty
- * screen, and worse again in a report.
+ * was last read, and lets one be synced now. A repository's metrics open from
+ * `?repo=<id>`. Every figure shown comes from the API; there is no sample chart,
+ * because a fake number that looks real in a demo is worse than an empty screen.
  */
 export default function App() {
   const { data: me, isPending, isError, error } = useMe()
+  const repoParam = new URLSearchParams(window.location.search).get('repo')
+  const metricsFor = repoParam !== null && /^\d+$/.test(repoParam) ? Number(repoParam) : null
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -45,14 +48,16 @@ export default function App() {
 
         {!isPending && !isError && !me && <SignInPanel />}
 
-        {me && (
+        {me && metricsFor !== null && <MetricsView repositoryId={metricsFor} />}
+
+        {me && metricsFor === null && (
           <div className="space-y-6">
             <RepositoryList />
             <AddRepository />
             <p className="text-xs text-slate-500">
               Syncing reads pull requests, reviews, issues, and commits into this
-              application&rsquo;s own database. The metrics dashboard is not built yet, so there is
-              nothing to look at beyond the sync results.
+              application&rsquo;s own database. Open a repository&rsquo;s metrics to see what they
+              say.
             </p>
           </div>
         )}
