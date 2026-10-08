@@ -172,3 +172,103 @@ ingestion: `GH_TOKEN=$(gh auth token) uv run python scripts/record_fixture.py`.
   everything runs in one process, so the lock has never arbitrated between two.
 - **The live OAuth round trip.** Still the one step no test substitutes for, and
   still waiting on an OAuth App.
+
+## Phase 3
+
+API suite: 266 tests at the end of Phase 2, 327 at the end of the API work in Phase 3.
+
+| Level | Tests | Notes |
+|---|---|---|
+| Unit | `test_metrics_stats.py` | Percentile vs Postgres `percentile_cont`; n=4 suppressed, n=5 not; window validation; UTC weeks |
+| Unit | `test_metrics_turnaround.py` | Request/review pairing: re-request, superseded, removed before/after answer, outstanding |
+| Integration | `test_metrics_bots.py`, `test_metrics_pr.py`, `test_metrics_first_review.py`, `test_metrics_other.py` | One hand-built dataset per edge rule, expected values worked out in the test |
+| Integration | `test_metrics_service.py` | Weekly buckets, shares, per-reviewer, a never-synced repository |
+| HTTP | `test_metrics_endpoint.py` | 401, 404 (unknown and someone else's), 422 windows, response shape |
+| Golden | `test_metrics_golden.py` | Every sample and summary over the recorded pydantic slice |
+| Component | `web/src/components/MetricsView.test.tsx`, `web/src/lib/metrics.test.ts` | Tile formatting, suppressed state, chart gaps |
+
+### Guards verified by sabotage
+
+| Guard | Test that goes red when it is removed |
+|---|---|
+| n < 5 suppression | `test_four_items_are_suppressed_and_five_are_not` |
+| Naive datetime read as UTC | `test_naive_datetimes_are_read_as_utc_and_offsets_normalised` |
+| BOT_LOGINS applied | `test_typed_bots_and_listed_logins_are_not_human` |
+| Clock starts at ready_for_review | `test_cycle_time_starts_at_ready_for_review_when_there_is_one` |
+| Bot-authored PRs excluded and counted | `test_bot_authored_prs_are_excluded_and_counted` |
+| `closed_unmerged` ignores bot-authored PRs (fix round) | `test_closed_unmerged_count_ignores_bot_authored_prs` (red before the fix: count 2, expected 1) |
+| Self-review excluded from participation | `test_participation_counts_distinct_people_and_keeps_zero` |
+| Window end exclusive | `test_window_is_inclusive_at_since_and_exclusive_at_until` |
+| Review-while-draft clamps to 0 | `test_a_review_while_draft_clamps_to_zero` |
+| Drafts not "awaiting review" | `test_open_prs_waiting_on_a_first_review_are_counted` |
+| Supersede guard (request superseded by the next one) | `test_an_unanswered_request_is_superseded_by_the_next_one` (alone; see below) |
+| Removed request excluded | `test_a_request_removed_before_any_review_is_excluded` |
+| Bot reviewers excluded from turnaround | `test_turnaround_from_the_database` |
+| Self-review does not answer a request (fix round) | `test_a_self_review_does_not_answer_a_request` |
+| Bot-authored PRs excluded from turnaround and counted (fix round) | `test_bot_authored_pull_requests_are_counted_not_measured` |
+| Merge commits excluded | `test_commits_per_author_per_week_skipping_merges` (the recording has none, so the golden file cannot pin this) |
+| Unlinked bot commits excluded (bot email clause) | `test_bot_commits_are_excluded_linked_or_not` |
+| Only completed issues | `test_lead_time_counts_completed_issues_only` |
+| Share of nothing suppressed | `test_a_share_of_nothing_is_suppressed_not_a_division_by_zero` (the never-synced repository test in `test_metrics_service.py` also goes red) |
+| Access check on metrics | `test_someone_elses_repository_is_a_404_not_a_403` |
+
+Guards that are **not separable**, and why. Each is still pinned; no test goes
+red for the guard on its own:
+
+- **Deleted reviewer excluded from first review** (replacing the inner join in
+  `qualifying_reviews` with an outer join): stays green. A null reviewer makes
+  `is_human(reviewer)` evaluate to NULL, so the WHERE clause drops the row
+  anyway. The exclusion is enforced twice, by the join and by the filter, and
+  `test_deleted_accounts_neither_crash_nor_count_as_self_review` pins the
+  behaviour either way.
+- **Supersede guard in turnaround**: only
+  `test_an_unanswered_request_is_superseded_by_the_next_one` goes red.
+  `test_a_re_request_starts_a_new_clock` stays green, because the bisect already
+  gives each request its nearest later review; the guard matters only when a
+  review falls after the next request.
+- **UTC conversion in commit frequency** (`timezone("UTC", ...)`): stays green
+  under `PGTZ=America/New_York`. It is not separable at this layer; the
+  conversion is pinned only by the explicit `timezone()` call, which a reader
+  can see.
+- **Golden file, bot commits**: removing the `is_human` clause alone, or the
+  bot-email clause alone, leaves the golden test green, because all 9 bot
+  commits in the recording are `dependabot[bot]` with a `[bot]@users.noreply`
+  email, which both clauses catch. Removing both turns it red
+  (`dependabot[bot]` appears in commit frequency). The golden file pins them
+  only as a pair; each guard alone is pinned by
+  `test_bot_commits_are_excluded_linked_or_not`.
+
+### Golden file spot-checks against github.com
+
+All 21 checked on 2026-10-07 (pull request and issue facts via `gh api`). The
+golden file stores timestamps in UTC; values below are seconds.
+
+| Metric | Item | Golden | GitHub | Match |
+|---|---|---|---|---|
+| cycle_time | #13220 | 7885140 s | ready_for_review 2026-05-28T07:35:06Z -> merged 2026-08-27T13:54:06Z = 91d 6:19:00 = 7885140 s | yes |
+| cycle_time | #13443 | 285348 s | created 07-13T20:58:07Z -> merged 07-17T04:13:55Z = 3d 7:15:48 = 285348 s | yes |
+| cycle_time | #13485 | 812895 s | created 07-20T09:51:09Z -> merged 07-29T19:39:24Z = 9d 9:48:15 = 812895 s | yes |
+| time_to_first_review | #13443 | 170226 s | created 07-13T20:58:07Z -> dmontagu 07-15T20:15:13Z = 1d 23:17:06 = 170226 s | yes |
+| time_to_first_review | #13503 | 79819 s | created 07-26T08:46:25Z -> Viicos 07-27T06:56:44Z = 22:10:19 = 79819 s | yes |
+| time_to_first_review | #13490 | 16212 s | created 07-22T10:00:16Z -> Sanjays2402 14:30:28Z = 4:30:12 = 16212 s | yes |
+| review_turnaround | #13572 @Viicos | 3588 s | review_requested 08-05T20:13:31Z -> APPROVED 21:13:19Z = 59:48 | yes |
+| review_turnaround | #13220 @Viicos | 54244 s | review_requested 08-25T16:53:20Z -> COMMENTED 08-26T07:57:24Z = 15:04:04 | yes |
+| review_turnaround | #13702 @davidhewitt | 5415 s | review_requested 08-24T14:20:19Z -> APPROVED 15:50:34Z = 1:30:15 | yes |
+| pr_size | #13485 | 7 | additions 4 + deletions 3 | yes |
+| pr_size | #13503 | 3 | additions 3 + deletions 0 | yes |
+| pr_size | #13505 | 1755 | additions 1461 + deletions 294 | yes |
+| commit_frequency | Viicos, week of 2026-07-27 | 10 | 10 non-merge commits authored 07-27..07-31 (gh commits?author=) | yes |
+| commit_frequency | davidhewitt, week of 2026-08-03 | 3 | 3 commits (08-03 x2, 08-06) | yes |
+| commit_frequency | Kropiunig, week of 2026-08-24 | 2 | 2 commits (08-24, 08-27) | yes |
+| issue_lead_time | #13609 | 1592 s | created 08-08T20:53:06Z -> closed 21:19:38Z, completed | yes |
+| issue_lead_time | #13707 | 980 s | created 08-25T15:45:28Z -> closed 16:01:48Z, completed | yes |
+| issue_lead_time | #13325 | 5054409 s | created 06-20T08:32:27Z -> closed 08-17T20:32:36Z = 58d 12:00:09, completed | yes |
+| review_participation | #13443 | 2 | human reviewers dmontagu, samuelcolvin | yes |
+| review_participation | #13485 | 0 | no reviews | yes |
+| review_participation | #13220 | 1 | Viicos only (davidhewitt is author; coderabbitai[bot], macroscopeapp[bot] excluded) | yes |
+
+### Still not tested, deliberately
+
+- Per-file PR size (ignored globs): not ingested; the metric says "all files".
+- Co-author trailers and email aliasing: commit messages are not stored.
+- Metric performance on a large repository: measured in Phase 5 against astral-sh/ruff.

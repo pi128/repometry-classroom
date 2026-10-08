@@ -1,22 +1,70 @@
 # Metrics
 
-> Status: stub. Phase 3 fills in each formula, its SQL, and its golden-file test.
-
-Every metric below is reported as a **median and p75**, never a mean: cycle time
+Every metric is reported as a **median and p75**, never a mean: cycle time
 distributions are heavily right-skewed and one stale pull request makes a mean
-meaningless. Every figure carries its sample size, and any figure computed from
-fewer than five items is suppressed rather than displayed with a caveat.
+meaningless. Percentiles use linear interpolation, the definition of Postgres
+`percentile_cont` (checked by `test_percentile_matches_postgres_percentile_cont`).
+Every figure carries its sample size `n`, and any figure from fewer than five
+items is `null` with `suppressed: true` -- the summary, each weekly bucket, and
+each per-reviewer row alike.
 
-| Metric | Definition | Edge cases |
-|---|---|---|
-| PR cycle time | `merged_at - created_at` | Never merged; closed unmerged; draft period excluded |
-| Time to first review | First non-author review - `ready_for_review_at` (fallback `created_at`) | Self-reviews; bot reviews; merged with zero reviews |
-| Review turnaround | Per reviewer, median of (submitted - requested) | Re-request; request removed; team-level requests. `requested_at` comes from PR timeline events, which cost nothing extra to fetch — measured, see `github-api-findings.md` §3 |
-| PR size | `additions + deletions`, minus ignored globs | Lockfiles; vendored paths; generated diffs |
-| Commit frequency | Commits per author per ISO week on the default branch | Merge commits excluded; co-author trailers; email aliasing. **Not sourced from `/stats/commit_activity`** — it covers 52 weeks only and can return 202 indefinitely |
-| Issue lead time | `closed_at - created_at` | Reopened; closed as not planned |
-| Review participation | Distinct reviewers per PR; share of PRs with >=1 review | Bot accounts excluded via configurable list |
+Served by `GET /api/repositories/{id}/metrics?since=&until=`. The window is
+`[since, until)` on each metric's **closing event**, defaulting to the last 90
+days; it may not be empty or longer than two years (422). Naive datetimes are
+read as UTC. Weeks are ISO weeks (Monday) in UTC. Durations are seconds.
 
+## Who counts
+
+- **Bots** are excluded everywhere people are counted: `github_actors.is_bot`,
+  plus `BOT_LOGINS` (default `pre-commit-ci,codecov`) for bots GitHub types as
+  users. Unlinked commits from `…[bot]@users.noreply.github.com` are bots too.
+- **Pull requests and issues authored by a bot** leave every PR/issue metric and
+  are counted as `bot_authored`. A **deleted author** is kept.
+- **Every count covers the same population as the samples** (human or
+  deleted-author items), so a count and its metric partition one set of items.
+  The one exception is `bot_authored`, which counts the bot-authored items that
+  were left out.
+- A **qualifying review** is submitted, by a known human who is not the PR's
+  author, in any state (a COMMENTED review is a response). A review whose
+  reviewer account was deleted is excluded: we cannot show it was not the
+  author or a bot.
+
+## The seven
+
+| Metric | Formula | Closing event | Excluded, and counted as | Tests |
+|---|---|---|---|---|
+| PR cycle time | `merged_at − coalesce(ready_for_review_at, created_at)` | `merged_at` | closed unmerged (human or deleted-author PRs only) → `closed_unmerged`; bot-authored → `bot_authored` | `test_metrics_pr.py` |
+| Time to first review | first qualifying review − `coalesce(ready_for_review_at, created_at)`, clamped at 0 | first qualifying review | merged with none → `merged_unreviewed`; open, not draft, none yet → `awaiting_first_review` | `test_metrics_first_review.py` |
+| Review turnaround | per (request, reviewer): answering review − `requested_at` | the answering review | team requests → `team_requests`; unanswered on open PRs → `outstanding`; withdrawn and superseded requests are dropped; bot-authored PRs are excluded and their requests to a human reviewer, requested in the window, are counted as `bot_authored`. Reviews by the PR's own author never answer a request | `test_metrics_turnaround.py` |
+| PR size | `additions + deletions`, all files | `merged_at` | unknown size → `size_unknown` | `test_metrics_pr.py` |
+| Commit frequency | commits per author per ISO week, default branch, merges excluded | `authored_at` | no account and no email → `unattributed` | `test_metrics_other.py` |
+| Issue lead time | `closed_at − created_at`, closed as `completed` (or null) | `closed_at` | every other reason → `closed_<reason>` (`closed_not_planned`, `closed_duplicate`, …); still open → `open` | `test_metrics_other.py` |
+| Review participation | (a) distinct qualifying reviewers per merged PR, zeros included; (b) share of merged PRs with ≥ 1 | `merged_at` | bot-authored → `bot_authored` | `test_metrics_pr.py`, `test_metrics_service.py` |
+
+**Which review answers which request.** A request's answer is the reviewer's
+first review at or after the request, and before that reviewer's next request
+on the same PR. A re-request starts a new clock. A request removed at or before
+its answer is dropped, and so is one superseded by a later request before
+anyone answered it. Turnaround is also reported per reviewer, busiest first.
+
+**Commit identity** is the linked account, else the lower-cased email.
+Co-author trailers and aliasing between someone's emails are not handled.
+Commit messages aren't stored.
+
+**What is measured imperfectly, on purpose:**
+- Only the first `ready_for_review` event is stored, so a PR re-drafted later
+  keeps its second draft period in cycle time.
+- Issue lead time uses the final `closed_at`; reopen history is not stored.
+- PR size counts every file, lockfiles and generated code included; ignoring
+  them needs per-file data (Phase 4 candidate).
+
+## Golden file
+
+`api/tests/golden/pydantic-metrics.json` pins every sample and summary over the
+recorded pydantic/pydantic slice, window 2026-06-02 → 2026-08-31. Regenerate it
+with `cd api && uv run python scripts/update_golden.py` and review the diff:
+a changed golden file means a formula changed. Timestamps are written in UTC
+(`+00:00`), so the file does not depend on the Postgres session time zone.
 
 ## What ingestion fixes, and what it leaves open (Phase 2)
 
