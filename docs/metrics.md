@@ -17,13 +17,35 @@ read as UTC. Weeks are ISO weeks (Monday) in UTC. Durations are seconds.
 
 - **Bots** are excluded everywhere people are counted: `github_actors.is_bot`,
   plus `BOT_LOGINS` (default `pre-commit-ci,codecov`) for bots GitHub types as
-  users. Unlinked commits from `…[bot]@users.noreply.github.com` are bots too.
+  users. Commits whose address ends `…[bot]@users.noreply.github.com` are bots
+  too, whether or not the commit is linked to an account.
 - **Pull requests and issues authored by a bot** leave every PR/issue metric and
   are counted as `bot_authored`. A **deleted author** is kept.
-- **Every count covers the same population as the samples** (human or
-  deleted-author items), so a count and its metric partition one set of items.
-  The one exception is `bot_authored`, which counts the bot-authored items that
-  were left out.
+- **Counts apply the same human / deleted-author rule as the samples**, except
+  `bot_authored` and `bot_commits`, which count what that rule left out. They do
+  **not** all cover the same population as the samples: each count is a
+  different slice, and the table below says which. Some are current state, not
+  windowed at all.
+
+| Count | What it counts | Windowed? |
+|---|---|---|
+| `closed_unmerged` | human or deleted-author PRs closed without merging | yes, on `closed_at` |
+| `merged_unreviewed` | PRs merged with no qualifying review ever | yes, on `merged_at` (the samples are windowed on the first review, so this is a different set) |
+| `awaiting_first_review` | open, non-draft PRs with no qualifying review yet | no, current state |
+| `outstanding` | requests on open PRs with no answer, not removed, not superseded | no, current state |
+| `team_requests` | review requests with no individual reviewer (see below) | yes, on `requested_at` (the samples are windowed on the answering review) |
+| `size_unknown` | merged PRs with additions or deletions missing | yes, on `merged_at` |
+| `open` (issues) | open issues by human or deleted authors | no, current state |
+| `closed_<reason>` (issues) | issues closed for any reason other than completed | yes, on `closed_at` |
+| `unattributed` | non-merge commits with no account and no (or an empty) email | yes, whole weeks only |
+| `bot_commits` | non-merge commits excluded as bots, linked or by `[bot]@` address | yes, whole weeks only |
+| `bot_authored` (PRs) | bot-authored PRs merged in the window | yes, on `merged_at` |
+| `bot_authored` (turnaround) | review **requests** to a human reviewer on bot-authored PRs | yes, on `requested_at` |
+| `bot_authored` (issues) | bot-authored issues closed in the window, **any** close reason | yes, on `closed_at` |
+
+- **`team_requests` is broader than teams.** Ingestion stores a null reviewer
+  for any requested reviewer it cannot parse, so requests to a team, a deleted
+  account, or a mannequin are all counted here.
 - A **qualifying review** is submitted, by a known human who is not the PR's
   author, in any state (a COMMENTED review is a response). A review whose
   reviewer account was deleted is excluded: we cannot show it was not the
@@ -33,11 +55,11 @@ read as UTC. Weeks are ISO weeks (Monday) in UTC. Durations are seconds.
 
 | Metric | Formula | Closing event | Excluded, and counted as | Tests |
 |---|---|---|---|---|
-| PR cycle time | `merged_at − coalesce(ready_for_review_at, created_at)` | `merged_at` | closed unmerged (human or deleted-author PRs only) → `closed_unmerged`; bot-authored → `bot_authored` | `test_metrics_pr.py` |
+| PR cycle time | `merged_at − coalesce(ready_for_review_at, created_at)`, clamped at 0 (`greatest(…, 0)`) | `merged_at` | closed unmerged (human or deleted-author PRs only) → `closed_unmerged`; bot-authored → `bot_authored` | `test_metrics_pr.py` |
 | Time to first review | first qualifying review − `coalesce(ready_for_review_at, created_at)`, clamped at 0 | first qualifying review | merged with none → `merged_unreviewed`; open, not draft, none yet → `awaiting_first_review` | `test_metrics_first_review.py` |
 | Review turnaround | per (request, reviewer): answering review − `requested_at` | the answering review | team requests → `team_requests`; unanswered on open PRs → `outstanding`; withdrawn and superseded requests are dropped; bot-authored PRs are excluded and their requests to a human reviewer, requested in the window, are counted as `bot_authored`. Reviews by the PR's own author never answer a request | `test_metrics_turnaround.py` |
 | PR size | `additions + deletions`, all files | `merged_at` | unknown size → `size_unknown` | `test_metrics_pr.py` |
-| Commit frequency | commits per author per ISO week, default branch, merges excluded | `authored_at` | no account and no email → `unattributed` | `test_metrics_other.py` |
+| Commit frequency | commits per author per ISO week, default branch, merges excluded; **whole weeks only** (below) | `authored_at` | no account and no email → `unattributed`; bots → `bot_commits` | `test_metrics_other.py` |
 | Issue lead time | `closed_at − created_at`, closed as `completed` (or null) | `closed_at` | every other reason → `closed_<reason>` (`closed_not_planned`, `closed_duplicate`, …); still open → `open` | `test_metrics_other.py` |
 | Review participation | (a) distinct qualifying reviewers per merged PR, zeros included; (b) share of merged PRs with ≥ 1 | `merged_at` | bot-authored → `bot_authored` | `test_metrics_pr.py`, `test_metrics_service.py` |
 
@@ -47,7 +69,17 @@ on the same PR. A re-request starts a new clock. A request removed at or before
 its answer is dropped, and so is one superseded by a later request before
 anyone answered it. Turnaround is also reported per reviewer, busiest first.
 
-**Commit identity** is the linked account, else the lower-cased email.
+**Commit frequency counts only whole ISO weeks.** Windows are rarely week-aligned,
+and a week the window cuts through would undercount an author yet still enter
+the distribution, dragging the median down and making the trend's last point
+"this week so far". So only commits with `authored_at` from the first Monday
+00:00 UTC at or after `since` (`since` itself if it is one) up to the Monday
+00:00 UTC at or before `until` are used, and `unattributed` and `bot_commits`
+use the same range. The window is not widened. If no whole week fits, there are
+no samples.
+
+**Commit identity** is the linked account, else the lower-cased email (an empty
+email is no email).
 Co-author trailers and aliasing between someone's emails are not handled.
 Commit messages aren't stored.
 
@@ -62,7 +94,7 @@ Commit messages aren't stored.
 
 `api/tests/golden/pydantic-metrics.json` pins every sample and summary over the
 recorded pydantic/pydantic slice, window 2026-06-02 → 2026-08-31. Regenerate it
-with `cd api && uv run python scripts/update_golden.py` and review the diff:
+with `cd api && set -a && . ../.env && set +a && uv run python scripts/update_golden.py` and review the diff:
 a changed golden file means a formula changed. Timestamps are written in UTC
 (`+00:00`), so the file does not depend on the Postgres session time zone.
 

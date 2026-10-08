@@ -175,7 +175,7 @@ ingestion: `GH_TOKEN=$(gh auth token) uv run python scripts/record_fixture.py`.
 
 ## Phase 3
 
-API suite: 266 tests at the end of Phase 2, 327 at the end of the API work in Phase 3.
+API suite: 266 tests at the end of Phase 2, 332 after the final-review fixes in Phase 3.
 
 | Level | Tests | Notes |
 |---|---|---|
@@ -208,6 +208,8 @@ API suite: 266 tests at the end of Phase 2, 327 at the end of the API work in Ph
 | Bot-authored PRs excluded from turnaround and counted (fix round) | `test_bot_authored_pull_requests_are_counted_not_measured` |
 | Merge commits excluded | `test_commits_per_author_per_week_skipping_merges` (the recording has none, so the golden file cannot pin this) |
 | Unlinked bot commits excluded (bot email clause) | `test_bot_commits_are_excluded_linked_or_not` |
+| Commit frequency counts whole ISO weeks only (final-review fix) | `test_a_window_starting_mid_week_drops_that_partial_week`, `test_a_window_ending_mid_week_drops_the_trailing_partial_week`, `test_a_window_with_no_whole_week_has_no_samples` (raw window: all three red; the exactly-whole-weeks test stays green by design) |
+| Empty email is not an identity | `test_an_empty_email_with_no_account_is_unattributed` |
 | Only completed issues | `test_lead_time_counts_completed_issues_only` |
 | Share of nothing suppressed | `test_a_share_of_nothing_is_suppressed_not_a_division_by_zero` (the never-synced repository test in `test_metrics_service.py` also goes red) |
 | Access check on metrics | `test_someone_elses_repository_is_a_404_not_a_403` |
