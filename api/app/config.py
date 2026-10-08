@@ -13,6 +13,23 @@ from pydantic import PostgresDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _split_list(value: Any) -> Any:
+    """Accept a comma-separated list as well as a JSON array.
+
+    A .env file is read by the shell as often as by pydantic, and the shell
+    strips the quotes off `CORS_ORIGINS=["http://localhost:5173"]`, leaving
+    `[http://localhost:5173]` -- which is not JSON, so startup fails with a
+    parse error that points at the wrong thing. Comma-separated survives both
+    readers, so that is the documented form.
+    """
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if text.startswith("["):
+        return json.loads(text)
+    return [item.strip() for item in text.split(",") if item.strip()]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -69,6 +86,10 @@ class Settings(BaseSettings):
     github_retry_base_seconds: float = 1.0
     github_retry_cap_seconds: float = 60.0
 
+    # Bots GitHub types as ordinary users, so `is_bot` cannot catch them.
+    # Matched case-insensitively against login. Typed bots need no entry.
+    bot_logins: list[str] = ["pre-commit-ci", "codecov"]
+
     # Typed optional so that a missing value produces our own error message
     # naming the variable and how to obtain it, rather than a pydantic
     # validation dump. `require_auth_settings` below is what actually enforces
@@ -80,20 +101,17 @@ class Settings(BaseSettings):
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _parse_origins(cls, value: Any) -> Any:
-        """Accept a comma-separated list as well as a JSON array.
+        return _split_list(value)
 
-        A .env file is read by the shell as often as by pydantic, and the shell
-        strips the quotes off `CORS_ORIGINS=["http://localhost:5173"]`, leaving
-        `[http://localhost:5173]` -- which is not JSON, so startup fails with a
-        parse error that points at the wrong thing. Comma-separated survives both
-        readers, so that is the documented form.
-        """
-        if not isinstance(value, str):
-            return value
-        text = value.strip()
-        if text.startswith("["):
-            return json.loads(text)
-        return [origin.strip() for origin in text.split(",") if origin.strip()]
+    @field_validator("bot_logins", mode="before")
+    @classmethod
+    def _parse_bot_logins(cls, value: Any) -> Any:
+        return _split_list(value)
+
+    @field_validator("bot_logins", mode="after")
+    @classmethod
+    def _lower_bot_logins(cls, value: list[str]) -> list[str]:
+        return [login.lower() for login in value]
 
     @property
     def is_dev(self) -> bool:

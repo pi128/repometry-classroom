@@ -154,3 +154,68 @@ export async function fetchSyncRuns(id: number): Promise<SyncRun[]> {
   })
   return json<SyncRun[]>(response, 'Could not load sync history')
 }
+
+export type MetricKey =
+  | 'cycle_time'
+  | 'time_to_first_review'
+  | 'review_turnaround'
+  | 'pr_size'
+  | 'commit_frequency'
+  | 'issue_lead_time'
+  | 'review_participation'
+
+export type MetricUnit = 'seconds' | 'lines' | 'commits' | 'reviewers'
+
+export interface Summary {
+  n: number
+  median: number | null
+  p75: number | null
+  suppressed: boolean
+}
+
+export interface WeekSummary extends Summary {
+  week: string
+}
+
+export interface ReviewerSummary extends Summary {
+  login: string
+}
+
+export interface Share {
+  n: number
+  value: number | null
+  suppressed: boolean
+}
+
+export interface Metric {
+  key: MetricKey
+  unit: MetricUnit
+  summary: Summary
+  weekly: WeekSummary[]
+  counts: Record<string, number>
+  by_reviewer: ReviewerSummary[] | null
+  share: Share | null
+}
+
+export interface MetricsReport {
+  repository_id: number
+  owner: string
+  name: string
+  since: string
+  until: string
+  last_synced_at: string | null
+  metrics: Metric[]
+}
+
+/** The last `days` days, ending now. The server echoes the window it used. */
+export async function fetchMetrics(
+  id: number,
+  days: number,
+  now: Date = new Date()
+): Promise<MetricsReport> {
+  const since = new Date(now.getTime() - days * 86400_000).toISOString()
+  const url = new URL(`/api/repositories/${id}/metrics`, API_BASE_URL)
+  url.searchParams.set('since', since)
+  const response = await fetch(url.toString(), { credentials: 'include' })
+  return json<MetricsReport>(response, 'Could not load metrics')
+}

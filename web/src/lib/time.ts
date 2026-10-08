@@ -30,3 +30,16 @@ export function isStale(iso: string | null, now: Date = new Date()): boolean {
   if (!iso) return true
   return now.getTime() - new Date(iso).getTime() > STALE_AFTER_HOURS * 3600 * 1000
 }
+
+/**
+ * A duration from the metrics API (always seconds) in the largest sensible unit.
+ *
+ * One decimal for hours and days: "3.2 h" and "4.1 d" are what a reader compares
+ * at a glance, and more precision than that is false confidence in a median.
+ */
+export function formatDuration(seconds: number): string {
+  if (seconds < 60) return '<1 min'
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`
+  if (seconds < 86400) return `${(seconds / 3600).toFixed(1)} h`
+  return `${(seconds / 86400).toFixed(1)} d`
+}

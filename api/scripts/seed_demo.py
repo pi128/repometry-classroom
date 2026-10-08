@@ -19,69 +19,20 @@ DATABASE_URL, and only one of them is recoverable.
 """
 
 import asyncio
-import gzip
-import json
 import os
 import pathlib
 import secrets
 import sys
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-import httpx
 from sqlalchemy import text
 
 from app.crypto import encrypt_token, hash_secret
 from app.db import get_sessionmaker
-from app.github.rest import FetchResult
+from app.fixture_replay import FIXTURE_PATH, ingest_bundle, load_bundle
 from app.models import GithubActor, RepositoryAccess, User, UserSession
-from app.services.commits import sync_commits
-from app.services.issues import sync_issues
-from app.services.pull_requests import sync_pull_requests
-from app.services.repositories import parse_facts, upsert_repository
-
-FIXTURE = pathlib.Path(__file__).resolve().parents[1] / "tests/fixtures/pydantic-pydantic.json.gz"
-
-
-class FixtureFetcher:
-    """Answers like RestFetcher, from the recording instead of the network."""
-
-    def __init__(self, bundle: dict[str, Any]) -> None:
-        self._bundle = bundle
-
-    async def get(self, path: str, *, params: Any = None, interactive: bool = False) -> FetchResult:
-        payload: Any = []
-        if path.endswith("/issues"):
-            payload = self._bundle["issues"]
-        elif path.endswith("/commits"):
-            payload = self._bundle["commits"]
-        return FetchResult(200, False, payload, httpx.Headers({}), 1)
-
-
-class FixtureGraphql:
-    """Answers like GraphqlClient, page by recorded page."""
-
-    def __init__(self, bundle: dict[str, Any]) -> None:
-        self._pages = list(bundle["pull_request_pages"])
-        self._index = 0
-
-    async def execute(self, query: str, variables: Any = None, *, interactive: bool = False) -> Any:
-        from app.github.graphql import GraphqlResult
-
-        if self._index >= len(self._pages):
-            empty = {
-                "repository": {"pullRequests": {"pageInfo": {"hasNextPage": False}, "nodes": []}}
-            }
-            return GraphqlResult(data=empty, cost=0, remaining=None, attempts=1)
-        page = self._pages[self._index]["data"]
-        self._index += 1
-        # The recording is a slice; tell the walker to stop at its end.
-        if self._index >= len(self._pages):
-            page["repository"]["pullRequests"]["pageInfo"]["hasNextPage"] = False
-        return GraphqlResult(data=page, cost=page["rateLimit"]["cost"], remaining=None, attempts=1)
-
 
 #: Substrings that mark a database as disposable. Anything else needs
 #: SEED_I_KNOW_WHAT_IM_DOING=1, which is deliberately tedious to type.
@@ -112,9 +63,9 @@ def refuse_unless_disposable() -> None:
 
 async def main() -> None:
     refuse_unless_disposable()
-    if not FIXTURE.exists():
-        sys.exit(f"fixture missing: {FIXTURE}")
-    bundle = json.loads(gzip.decompress(FIXTURE.read_bytes()))
+    if not FIXTURE_PATH.exists():
+        sys.exit(f"fixture missing: {FIXTURE_PATH}")
+    bundle = load_bundle()
 
     async with get_sessionmaker()() as session:
         for table in (
@@ -152,22 +103,9 @@ async def main() -> None:
         session.add(user)
         await session.flush()
 
-        repository = await upsert_repository(
-            session, parse_facts(bundle["repository"]), added_by=user.id
-        )
-        session.add(RepositoryAccess(user_id=user.id, repository_id=repository.id, has_access=True))
-        await session.flush()
-
         print(f"ingesting {bundle['recorded_from']} from the recording ...")
-        prs = await sync_pull_requests(
-            session, FixtureGraphql(bundle), repository, since=None, max_pages=10
-        )
-        issues = await sync_issues(
-            session, FixtureFetcher(bundle), repository, since=None, max_pages=1
-        )
-        commits = await sync_commits(
-            session, FixtureFetcher(bundle), repository, since=None, max_pages=1
-        )
+        repository, stats = await ingest_bundle(session, bundle, added_by=user.id)
+        session.add(RepositoryAccess(user_id=user.id, repository_id=repository.id, has_access=True))
         repository.last_synced_at = datetime.now(UTC)
 
         token = secrets.token_urlsafe(32)
@@ -181,11 +119,11 @@ async def main() -> None:
         await session.commit()
 
     print(
-        f"  {prs.pull_requests} pull requests, {prs.reviews} reviews, "
-        f"{prs.review_requests} review requests"
+        f"  {stats.pull_requests} pull requests, {stats.reviews} reviews, "
+        f"{stats.review_requests} review requests"
     )
-    print(f"  {issues.issues} issues ({issues.pull_requests_skipped} pull requests filtered out)")
-    print(f"  {commits.commits} commits ({commits.merges} merges)")
+    print(f"  {stats.issues} issues ({stats.pull_requests_skipped} pull requests filtered out)")
+    print(f"  {stats.commits} commits ({stats.merges} merges)")
     print()
     print("Session cookie for the browser:")
     print(f"  sp29_session={token}")

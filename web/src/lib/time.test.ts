@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isStale, timeAgo } from './time'
+import { formatDuration, isStale, timeAgo } from './time'
 
 const NOW = new Date('2026-08-31T12:00:00Z')
 
@@ -37,5 +37,17 @@ describe('isStale', () => {
   it('marks data older than a day', () => {
     expect(isStale('2026-08-31T11:00:00Z', NOW)).toBe(false)
     expect(isStale('2026-08-29T12:00:00Z', NOW)).toBe(true)
+  })
+})
+
+describe('formatDuration', () => {
+  it.each([
+    [20, '<1 min'],
+    [45 * 60, '45 min'],
+    [3.2 * 3600, '3.2 h'],
+    [4.1 * 86400, '4.1 d'],
+    [0, '<1 min'],
+  ])('renders %s seconds as %s', (seconds, expected) => {
+    expect(formatDuration(seconds)).toBe(expected)
   })
 })
