@@ -10,12 +10,18 @@ import { METRIC_LABELS, countLabel, formatValue, toChartPoints } from '../lib/me
  * greyed "2.1 h" still reads as 2.1 hours. Suppressed weeks are gaps in the
  * line, not zeros, for the same reason.
  */
+const MAX_REVIEWERS = 5
+
 export default function MetricCard({ metric }: { metric: Metric }) {
   const label = METRIC_LABELS[metric.key]
   const { summary } = metric
   const titleId = `metric-${metric.key}`
   const counts = Object.entries(metric.counts).filter(([, n]) => n > 0)
   const thinReviewers = metric.by_reviewer?.filter((r) => r.suppressed).length ?? 0
+  const shownReviewers = (metric.by_reviewer ?? []).filter(
+    (r) => !r.suppressed && r.median !== null
+  )
+  const hiddenReviewers = Math.max(0, shownReviewers.length - MAX_REVIEWERS)
 
   return (
     <article
@@ -76,19 +82,21 @@ export default function MetricCard({ metric }: { metric: Metric }) {
         <table className="text-xs">
           <caption className="sr-only">Turnaround per reviewer</caption>
           <tbody>
-            {metric.by_reviewer
-              .filter((r) => !r.suppressed && r.median !== null)
-              .slice(0, 5)
-              .map((r) => (
-                <tr key={r.login}>
-                  <td className="py-0.5 text-slate-700">{r.login}</td>
-                  <td className="py-0.5 text-right tabular-nums text-slate-500">
-                    {formatValue(metric.unit, r.median as number)} · n = {r.n}
-                  </td>
-                </tr>
-              ))}
+            {shownReviewers.slice(0, MAX_REVIEWERS).map((r) => (
+              <tr key={r.login}>
+                <td className="py-0.5 text-slate-700">{r.login}</td>
+                <td className="py-0.5 text-right tabular-nums text-slate-500">
+                  {formatValue(metric.unit, r.median as number)} · n = {r.n}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
+      )}
+      {hiddenReviewers > 0 && (
+        <p className="text-xs text-slate-500">
+          and {hiddenReviewers} more reviewer{hiddenReviewers === 1 ? '' : 's'}
+        </p>
       )}
       {thinReviewers > 0 && (
         <p className="text-xs text-slate-500">
@@ -101,7 +109,7 @@ export default function MetricCard({ metric }: { metric: Metric }) {
         <ul className="text-xs text-slate-500">
           {counts.map(([key, n]) => (
             <li key={key}>
-              {n} {countLabel(key)}
+              {n} {countLabel(key, metric.key)}
             </li>
           ))}
         </ul>

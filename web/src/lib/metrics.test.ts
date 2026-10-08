@@ -30,4 +30,13 @@ describe('countLabel', () => {
     expect(countLabel('closed_duplicate')).toBe('closed as duplicate')
     expect(countLabel('closed_something_new')).toBe('closed as something new')
   })
+
+  it('words a shared key per metric, and only where it differs', () => {
+    expect(countLabel('bot_authored', 'review_turnaround')).toBe(
+      'review requests on bot-opened pull requests (excluded)'
+    )
+    expect(countLabel('bot_authored', 'cycle_time')).toBe('opened by bots (excluded)')
+    expect(countLabel('bot_authored')).toBe('opened by bots (excluded)')
+    expect(countLabel('bot_commits')).toBe('commits by bots (excluded)')
+  })
 })

@@ -40,16 +40,24 @@ export const COUNT_LABELS: Record<string, string> = {
   merged_unreviewed: 'merged with no review',
   awaiting_first_review: 'open and waiting for a first review',
   outstanding: 'review requests still unanswered',
-  team_requests: 'team review requests (excluded)',
+  team_requests: 'team or deleted-account review requests (excluded)',
   size_unknown: 'size unknown',
   unattributed: 'commits with no author',
+  bot_commits: 'commits by bots (excluded)',
   open: 'still open',
   closed_not_planned: 'closed as not planned',
   closed_duplicate: 'closed as duplicate',
 }
 
-export function countLabel(key: string): string {
-  const known = COUNT_LABELS[key]
+/** Where a shared count key means something different, the metric's own wording wins. */
+const METRIC_COUNT_LABELS: Record<string, Record<string, string>> = {
+  review_turnaround: {
+    bot_authored: 'review requests on bot-opened pull requests (excluded)',
+  },
+}
+
+export function countLabel(key: string, metric?: string): string {
+  const known = (metric && METRIC_COUNT_LABELS[metric]?.[key]) ?? COUNT_LABELS[key]
   if (known !== undefined) return known
   if (key.startsWith('closed_'))
     return `closed as ${key.slice('closed_'.length).replace(/_/g, ' ')}`
