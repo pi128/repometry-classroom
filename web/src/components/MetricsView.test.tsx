@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -82,5 +82,66 @@ describe('metrics view', () => {
     })
     renderWithClient(<App />)
     expect(await screen.findByRole('alert')).toHaveTextContent(/not found, or not visible to you/i)
+  })
+
+  it('keeps the heading and picker up while a new window loads', async () => {
+    openMetrics()
+    const user = userEvent.setup()
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const fetchSpy = mockApi({ me: signedIn }).fetchMock
+    const base = fetchSpy.getMockImplementation()!
+    let metricRequests = 0
+    fetchSpy.mockImplementation(async (input, init) => {
+      if (String(input).includes('/metrics') && ++metricRequests === 2) await gate
+      return base(input, init)
+    })
+    renderWithClient(<App />)
+
+    await screen.findByRole('heading', { name: 'pydantic/pydantic' })
+    await user.click(screen.getByRole('button', { name: '30 days' }))
+
+    expect(screen.getByRole('heading', { name: 'pydantic/pydantic' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '30 days' })).toBeInTheDocument()
+    expect(screen.getAllByRole('article')).toHaveLength(7)
+    expect(screen.getByText('Updating…')).toBeInTheDocument()
+    release()
+    await waitFor(() => expect(screen.queryByText('Updating…')).not.toBeInTheDocument())
+  })
+
+  it('keeps the picker when a window fails, so the user can go back', async () => {
+    openMetrics()
+    const user = userEvent.setup()
+    const fetchSpy = mockApi({ me: signedIn }).fetchMock
+    const base = fetchSpy.getMockImplementation()!
+    let metricRequests = 0
+    fetchSpy.mockImplementation(async (input, init) => {
+      if (String(input).includes('/metrics') && ++metricRequests === 2) {
+        return new Response(JSON.stringify({ detail: 'boom' }), { status: 500 })
+      }
+      return base(input, init)
+    })
+    renderWithClient(<App />)
+
+    await screen.findByRole('heading', { name: 'pydantic/pydantic' })
+    await user.click(screen.getByRole('button', { name: '30 days' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '90 days' }))
+    expect(await screen.findByRole('heading', { name: 'pydantic/pydantic' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each(['abc', ''])('ignores a non-numeric ?repo=%s and shows the list', async (value) => {
+    window.history.replaceState({}, '', `/?repo=${value}`)
+    const { calls } = mockApi({
+      me: signedIn,
+      repositories: new Response(JSON.stringify([REPOSITORY])),
+    })
+    renderWithClient(<App />)
+    expect(await screen.findByRole('link', { name: /view metrics/i })).toBeInTheDocument()
+    expect(calls.filter((c) => c.includes('/metrics'))).toHaveLength(0)
   })
 })

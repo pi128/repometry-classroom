@@ -64,7 +64,7 @@ export default function MetricCard({ metric }: { metric: Metric }) {
               dataKey="median"
               stroke="#0f172a"
               strokeWidth={1.5}
-              dot={false}
+              dot={{ r: 2 }}
               connectNulls={false}
               isAnimationActive={false}
             />
