@@ -228,3 +228,43 @@ docs/    architecture, metric definitions, test plan, decision records
 - [`docs/test-plan.md`](docs/test-plan.md) — what is tested, at what level, and what is not
 - [`docs/github-api-findings.md`](docs/github-api-findings.md) — measured GitHub API behavior, and the three brief assumptions it contradicts
 - [`docs/adr/`](docs/adr/) — numbered decision records
+
+## Team
+
+- Ramon Mandujano
+- Mikkel Welch
+- Jesus Orellanes
+- James Widner
+
+Individual technical responsibilities will be finalized after the team reviews member strengths, interests, and project requirements.
+
+## Development Workflow
+
+Development work will be tracked using GitHub Issues and the GitHub Project board.
+
+Changes should generally follow this workflow:
+
+1. Select or create an Issue.
+2. Create a branch for the Issue.
+3. Make and commit changes on that branch.
+4. Open a Pull Request into `main`.
+5. Review and test the changes.
+6. Merge the Pull Request when ready.
+
+Example branch names:
+
+- `docs/requirements`
+- `feature/github-api`
+- `feature/backend-foundation`
+- `feature/frontend-foundation`
+- `feature/repository-analysis`
+- `feature/dashboard`
+- `test/test-suite`
+- `fix/short-description`
+
+## Course
+
+**Kennesaw State University**\
+**CS 4850-02 - Senior Project**\
+**Fall 2026**\
+**Project: SP-29 GitHub Analyzer**
