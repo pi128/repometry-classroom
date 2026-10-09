@@ -1,7 +1,5 @@
 # Phase 3 — Metrics Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Compute the seven delivery metrics from ingested rows, serve them from one endpoint, and show them in the web app as seven cards with a weekly trend each.
 
 **Architecture:** SQL returns one *sample* per counted item (a PR, a request/review pair, an author-week); Python turns samples into summaries (median, p75, n, suppressed) with one percentile implementation. `compute_all` runs the seven queries and builds the report; `GET /api/repositories/{id}/metrics` serves it behind the existing access check. The web app opens a metrics view from `?repo=<id>`.
@@ -21,7 +19,6 @@
 - **A repository the user can't see is a 404, not a 403** — use the existing access check.
 - **Python 3.14, mypy strict, ruff line length 100.** No new Python or npm dependencies.
 - **No SQLite, no Docker.** Tests use the Postgres at `TEST_DATABASE_URL`.
-- Every commit message ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Any test that asserts something is **excluded or absent** gets the sabotage check from `docs/test-plan.md`: break the guard, watch the test go red, restore it.
 
 **Two interpretations this plan fixes, where the spec was silent:**
@@ -363,9 +360,7 @@ In `summarize`, change `n < MIN_SAMPLES` to `n < 4`. Run the file: `test_four_it
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 git add app/metrics tests/test_metrics_stats.py
-git commit -m "feat(api): add the metrics window and percentile summaries
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "feat(api): add the metrics window and percentile summaries"
 ```
 
 ---
@@ -751,9 +746,7 @@ Delete the `if logins:` block in `is_human`. `test_typed_bots_and_listed_logins_
 ```bash
 uv run pytest -q && uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 git add app/config.py app/metrics/bots.py tests/metrics_factory.py tests/test_metrics_bots.py tests/test_config.py ../.env.example
-git commit -m "feat(api): add the bot rule every metric shares, and BOT_LOGINS
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "feat(api): add the bot rule every metric shares, and BOT_LOGINS"
 ```
 
 ---
@@ -983,9 +976,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 git add app/fixture_replay.py scripts/seed_demo.py tests/test_fixture_replay.py
 git commit -m "refactor(api): replay the recorded fixture from app code
 
-Demo seeding, the golden metric file, and its update script all need it.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+Demo seeding, the golden metric file, and its update script all need it."
 ```
 
 ---
@@ -1342,9 +1333,7 @@ Write each result down.
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 git add app/metrics/samples.py app/metrics/queries_pr.py tests/test_metrics_pr.py
-git commit -m "feat(api): measure cycle time, PR size, and review participation
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "feat(api): measure cycle time, PR size, and review participation"
 ```
 
 ---
@@ -1541,9 +1530,7 @@ Restore after each:
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 git add app/metrics/queries_pr.py tests/test_metrics_first_review.py
-git commit -m "feat(api): measure time to first review
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "feat(api): measure time to first review"
 ```
 
 ---
@@ -1843,9 +1830,7 @@ Restore after each:
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 git add app/metrics/turnaround.py tests/test_metrics_turnaround.py
-git commit -m "feat(api): measure review turnaround per request and reviewer
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "feat(api): measure review turnaround per request and reviewer"
 ```
 
 ---
@@ -2123,9 +2108,7 @@ Restore after each:
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 git add app/metrics/queries_other.py tests/test_metrics_other.py
-git commit -m "feat(api): measure commit frequency and issue lead time
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "feat(api): measure commit frequency and issue lead time"
 ```
 
 ---
@@ -2392,9 +2375,7 @@ In `_share`, delete the `if n < MIN_SAMPLES` block. `test_a_share_of_nothing_is_
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 git add app/metrics/service.py tests/test_metrics_service.py
-git commit -m "feat(api): compute all seven metrics with weekly trends
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "feat(api): compute all seven metrics with weekly trends"
 ```
 
 ---
@@ -2712,9 +2693,7 @@ Replace `authorized_repository(...)` with `await db.get(Repository, repository_i
 ```bash
 uv run pytest -q && uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 git add app/routers/metrics.py app/routers/repositories.py app/main.py tests/test_metrics_endpoint.py
-git commit -m "feat(api): serve all seven metrics from one endpoint
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "feat(api): serve all seven metrics from one endpoint"
 ```
 
 ---
@@ -2919,9 +2898,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy app tests
 git add tests/golden_support.py tests/test_metrics_golden.py tests/golden/pydantic-metrics.json scripts/update_golden.py
 git commit -m "test(api): pin every metric over the recorded repository
 
-Spot-checked three samples per metric against github.com before committing.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+Spot-checked three samples per metric against github.com before committing."
 ```
 
 ---
@@ -3118,9 +3095,7 @@ Replace the placeholder spot-check row with the 21 real rows. Leave no placehold
 
 ```bash
 git add docs/metrics.md docs/adr/0011-samples-in-sql-summaries-in-python.md docs/test-plan.md
-git commit -m "docs: metrics reference, ADR 0011, and the phase 3 test plan
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "docs: metrics reference, ADR 0011, and the phase 3 test plan"
 ```
 
 ---
@@ -3392,9 +3367,7 @@ Expected: all pass. If prettier complains, run `pnpm prettier --write src` and r
 
 ```bash
 git add src/lib src/hooks/useMetrics.ts
-git commit -m "feat(web): add metrics types, fetching, and formatting
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "feat(web): add metrics types, fetching, and formatting"
 ```
 
 ---
@@ -3845,9 +3818,7 @@ In `toChartPoints`, return `w.median ?? 0` for suppressed weeks. `src/lib/metric
 
 ```bash
 git add src
-git commit -m "feat(web): show the seven metrics with weekly trends
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -m "feat(web): show the seven metrics with weekly trends"
 ```
 
 ---
@@ -3884,4 +3855,4 @@ Fix anything broken with a test first, then commit.
 
 - [ ] **Step 3: Push the branch and open a PR, or merge**
 
-Follow superpowers:finishing-a-development-branch.
+Run `make check`, then push the branch and open a pull request, or merge it into main.
