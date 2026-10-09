@@ -1,8 +1,0 @@
-# Every pull request needs a second pair of eyes. With four people on the team,
-# this exists to make review a default rather than something someone remembers.
-*                   @r4monnm
-
-# The parts where a mistake is expensive and quiet.
-/api/app/logging.py @r4monnm
-/.github/           @r4monnm
-/docs/adr/          @r4monnm

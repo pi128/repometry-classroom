@@ -1,6 +1,0 @@
-# pnpm 11 requires an explicit decision per dependency that runs install scripts.
-# esbuild (via Vite) ships prebuilt binaries and needs its postinstall to place
-# the right one. Recording the approval here keeps it in the repo rather than in
-# each developer's local pnpm state, and stops CI from stalling on the prompt.
-allowBuilds:
-  esbuild: true
