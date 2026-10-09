@@ -34,6 +34,13 @@ from app.models import (
 )
 
 
+def _safe_name(name: str | None) -> str | None:
+    """A git user.name can itself be an email address, and no email leaves the API."""
+    if name and "@" in name:
+        return "Unknown author"
+    return name or None
+
+
 @dataclass(frozen=True)
 class AllTimeEntry:
     position: int
@@ -106,7 +113,7 @@ async def _all_time(session: AsyncSession, repo_id: int, logins: frozenset[str])
         AllTimeEntry(
             position=position,
             login=login,
-            name=None if actor_id else name,
+            name=None if actor_id else _safe_name(name),
             avatar_url=avatar,
             anonymous=actor_id is None,
             is_bot=bool(is_bot),
@@ -163,8 +170,8 @@ async def _window(
             continue
         key: Key = ("actor", author_id) if author_id is not None else ("email", address)
         counts[key]["commits"] += n
-        if key[0] == "email" and name and "@" not in name:
-            names[key] = name  # a git user.name can itself be an email address
+        if key[0] == "email" and name:
+            names[key] = _safe_name(name) or "Unknown author"
 
     # Pull requests opened (created_at) and merged (merged_at), by author.
     pr_author = aliased(GithubActor)

@@ -139,3 +139,21 @@ async def test_an_email_shaped_author_name_is_never_shown(db_session: AsyncSessi
 
     report = await contributors_report(db_session, repo.id, WINDOW, LOGINS)
     assert [p.login for p in report.people] == ["Unknown author"]
+
+
+async def test_an_email_shaped_anonymous_name_is_never_listed_all_time(
+    db_session: AsyncSession,
+) -> None:
+    b = Builder(db_session)
+    repo = await b.repo()
+    await b.contributor(repo, 1, 3, name="dev@example.com", email="dev@example.com")
+    await b.contributor(repo, 2, 2, name="Ann", email="ann@example.com")
+    await b.contributor(repo, 3, 1, email="none@example.com")
+    await b.snapshot_status(repo, "contributors")
+
+    items = (await contributors_report(db_session, repo.id, WINDOW, LOGINS)).all_time.items
+    assert [(i.name, i.anonymous) for i in items] == [
+        ("Unknown author", True),
+        ("Ann", True),
+        (None, True),
+    ]

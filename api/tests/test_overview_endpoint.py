@@ -78,6 +78,7 @@ async def test_no_email_ever_leaves_the_api(
     assert repo is not None
     b = Builder(db_session)
     await b.contributor(repo, 1, 4, name="Ann", email="ann@example.com")
+    await b.contributor(repo, 2, 1, name="dev@example.com", email="dev@example.com")
     await b.snapshot_status(repo, "contributors")
     await b.commit(repo, T0, email="dev@example.com", name="Dev")
 
