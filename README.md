@@ -59,7 +59,7 @@ Run the project itself from WSL if you want `make` to work; otherwise read the
 ## Running it
 
 ```bash
-git clone <this repo> && cd sp29-github-analyzer
+git clone https://github.com/RepoMetry/github-analyzer.git && cd github-analyzer
 
 make setup       # creates .env, installs API and web dependencies
                  # now edit .env — see "Before the first run" below
