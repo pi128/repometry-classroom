@@ -1,6 +1,6 @@
 """Shared GitHub mocks.
 
-A sync touches four endpoints, and it gains more as resources are added. Tests
+A sync touches every endpoint below, and it gains more as resources are added. Tests
 about the run machinery, or about one resource, still have to answer for all of
 them -- otherwise adding a resource breaks every suite that was not about it.
 
@@ -58,4 +58,16 @@ def mock_quiet_resources(owner: str = "encode", name: str = "httpx") -> dict[str
     commits = respx.get(host="api.github.com", path=f"/repos/{owner}/{name}/commits").mock(
         return_value=httpx.Response(200, json=[], headers=rate_limit_headers())
     )
-    return {"graphql": graphql, "issues": issues, "commits": commits}
+    languages = respx.get(host="api.github.com", path=f"/repos/{owner}/{name}/languages").mock(
+        return_value=httpx.Response(200, json={}, headers=rate_limit_headers())
+    )
+    contributors = respx.get(
+        host="api.github.com", path=f"/repos/{owner}/{name}/contributors"
+    ).mock(return_value=httpx.Response(204, headers=rate_limit_headers()))
+    return {
+        "graphql": graphql,
+        "issues": issues,
+        "commits": commits,
+        "languages": languages,
+        "contributors": contributors,
+    }
