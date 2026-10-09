@@ -163,8 +163,8 @@ async def _window(
             continue
         key: Key = ("actor", author_id) if author_id is not None else ("email", address)
         counts[key]["commits"] += n
-        if key[0] == "email" and name:
-            names[key] = name
+        if key[0] == "email" and name and "@" not in name:
+            names[key] = name  # a git user.name can itself be an email address
 
     # Pull requests opened (created_at) and merged (merged_at), by author.
     pr_author = aliased(GithubActor)

@@ -130,3 +130,12 @@ async def test_an_empty_window_has_no_people(db_session: AsyncSession) -> None:
     repo = await b.repo()
     report = await contributors_report(db_session, repo.id, WINDOW, LOGINS)
     assert report.people == [] and report.bot_activity == Activity()
+
+
+async def test_an_email_shaped_author_name_is_never_shown(db_session: AsyncSession) -> None:
+    b = Builder(db_session)
+    repo = await b.repo()
+    await b.commit(repo, T0 + H, email="x@example.com", name="x@example.com")
+
+    report = await contributors_report(db_session, repo.id, WINDOW, LOGINS)
+    assert [p.login for p in report.people] == ["Unknown author"]
