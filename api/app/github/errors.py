@@ -29,6 +29,16 @@ class ResourceNotFoundError(GithubError):
     """
 
 
+class ResourceTooLargeError(GithubError):
+    """GitHub refuses to list this resource for this repository: it is too large.
+
+    A 403 with no Retry-After and budget remaining, so `classify()` already
+    declines to retry it (github-api-findings §11). Distinct from a generic
+    failure because it is an *answer* about the repository, and the sync records
+    it and carries on rather than failing the run over one optional resource.
+    """
+
+
 class RateLimitExceededError(GithubError):
     """The hourly budget is spent. Carries when it refills."""
 

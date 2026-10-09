@@ -52,6 +52,7 @@ async def paginate(
     params: Mapping[str, Any] | None = None,
     max_pages: int,
     interactive: bool = False,
+    conditional: bool = True,
 ) -> AsyncIterator[Page]:
     """Yield each page of a list endpoint.
 
@@ -66,7 +67,9 @@ async def paginate(
 
     while True:
         number += 1
-        result = await fetcher.get(url, params=page_params, interactive=interactive)
+        result = await fetcher.get(
+            url, params=page_params, interactive=interactive, conditional=conditional
+        )
 
         links = parse_link_header(result.link)
         next_url = links.get("next")

@@ -40,7 +40,14 @@ class _FixtureFetcher:
     def __init__(self, bundle: dict[str, Any]) -> None:
         self._bundle = bundle
 
-    async def get(self, path: str, *, params: Any = None, interactive: bool = False) -> FetchResult:
+    async def get(
+        self,
+        path: str,
+        *,
+        params: Any = None,
+        interactive: bool = False,
+        conditional: bool = True,
+    ) -> FetchResult:
         payload: Any = []
         if path.endswith("/issues"):
             payload = self._bundle["issues"]

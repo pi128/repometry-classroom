@@ -26,6 +26,7 @@ from app.github.errors import (
     GithubError,
     RateLimitExceededError,
     ResourceNotFoundError,
+    ResourceTooLargeError,
     RetriesExhaustedError,
     TokenRevokedError,
 )
@@ -36,6 +37,14 @@ API_BASE = "https://api.github.com"
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 
 Sleeper = Callable[[float], Awaitable[None]]
+
+
+def _too_large(response: httpx.Response) -> bool:
+    try:
+        message = str(response.json().get("message", "")).lower()
+    except ValueError, AttributeError:
+        return False
+    return "too large" in message
 
 
 @dataclass(frozen=True)
@@ -93,10 +102,13 @@ class RestFetcher:
         *,
         params: Mapping[str, Any] | None = None,
         interactive: bool = False,
+        conditional: bool = True,
     ) -> FetchResult:
         url = path if path.startswith("http") else f"{API_BASE}{path}"
         key = url_cache_key(url, params)
-        etag = await self._store.get(key)
+        # Unconditional reads exist for snapshots: when one page of a list
+        # changed, the pages that answered 304 have no body to rebuild from.
+        etag = await self._store.get(key) if conditional else None
 
         self._require_budget(interactive=interactive)
 
@@ -133,9 +145,12 @@ class RestFetcher:
                 returned = response.headers.get("etag")
                 if returned:
                     await self._store.remember(key, returned)
-                return FetchResult(
-                    response.status_code, False, response.json(), response.headers, attempt
-                )
+                # 204 No Content: /contributors on an empty repository.
+                payload = response.json() if response.content else None
+                return FetchResult(response.status_code, False, payload, response.headers, attempt)
+
+            if response.status_code == httpx.codes.FORBIDDEN and _too_large(response):
+                raise ResourceTooLargeError(f"GET {url}: GitHub says it is too large to list")
 
             decision = classify(response)
             if not decision.should_retry:
