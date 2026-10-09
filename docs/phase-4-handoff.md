@@ -64,7 +64,8 @@ README shows ("Looking at it without GitHub"), and open the pydantic repository.
 2. Write the tests first, watch them fail, then make them pass.
 3. Before pushing: `make check` must pass (lint, types, all tests).
 4. Open a pull request **into `feature/phase-4-repository-overview`** (not `main` — the code it builds on is not on `main` yet). CI must be green and one
-   teammate must approve (CODEOWNERS asks for it automatically).
+   teammate must approve. Add a reviewer to the PR yourself: on our free plan GitHub
+   does not request code owners automatically or block merging, so this is on us.
 5. Commit messages: `feat(web): …`, `fix(api): …`, `test: …`, `docs: …`.
 6. Never commit `.env` (a pre-commit hook refuses it anyway).
 
