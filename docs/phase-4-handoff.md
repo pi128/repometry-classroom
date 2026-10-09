@@ -4,7 +4,7 @@ Phase 4 adds three things the SRS requires and the app did not have yet:
 a **repository summary** (SRS 3.2.1 / 3.4.1), **languages** (3.2.6 / 3.4.5) and
 **contributors** (3.2.5 / 3.4.4).
 
-Most of it is built and tested on the `phase-4` branch. What is left is below,
+Most of it is built and tested on the `feature/phase-4-repository-overview` branch (pull request into `main`). What is left is below,
 split into work items that can be done in parallel. Each one says what to build,
 what "done" means, and how to check it yourself before opening a pull request.
 
@@ -37,7 +37,7 @@ You need Python via `uv`, Node 22+, pnpm 11 and PostgreSQL 16 — see the README
 
 ```bash
 git clone https://github.com/RepoMetry/github-analyzer.git && cd github-analyzer
-git checkout phase-4
+git checkout feature/phase-4-repository-overview
 make setup        # creates .env and installs everything
 # edit .env: DATABASE_URL and TOKEN_ENCRYPTION_KEY (README, "Before the first run")
 make db-create && make migrate
@@ -59,16 +59,16 @@ README shows ("Looking at it without GitHub"), and open the pydantic repository.
 
 ## How we work
 
-1. Branch from `phase-4`: `git checkout phase-4 && git pull && git checkout -b <your-name>/<item>`
-   (e.g. `mikkel/verification`).
+1. Branch from `feature/phase-4-repository-overview`, named the way the README's Development Workflow says: `git checkout feature/phase-4-repository-overview && git pull && git checkout -b feature/contributors-panel`
+   (or `docs/overview-metrics`, `test/phase-4-verification`, `docs/readme`, `fix/<short-description>`).
 2. Write the tests first, watch them fail, then make them pass.
 3. Before pushing: `make check` must pass (lint, types, all tests).
-4. Open a pull request **into `phase-4`** (not `main`). CI must be green and one
+4. Open a pull request **into `feature/phase-4-repository-overview`** (not `main` — the code it builds on is not on `main` yet). CI must be green and one
    teammate must approve (CODEOWNERS asks for it automatically).
 5. Commit messages: `feat(web): …`, `fix(api): …`, `test: …`, `docs: …`.
 6. Never commit `.env` (a pre-commit hook refuses it anyway).
 
-When every item is merged, Ramon merges `phase-4` into `main`.
+When every item is merged, the Phase 4 pull request into `main` is reviewed and merged.
 
 ---
 
