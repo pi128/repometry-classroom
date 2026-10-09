@@ -344,3 +344,33 @@ async def test_a_failed_read_leaves_no_etags_behind(db_session: AsyncSession) ->
         select(func.count()).select_from(EtagCache).where(EtagCache.repository_id == repo.id)
     )
     assert stored == 0
+
+
+@respx.mock
+async def test_a_capped_read_leaves_no_etags_so_truncation_is_not_hidden(
+    db_session: AsyncSession,
+) -> None:
+    """Returning from the savepoint would commit page one's ETag; the next capped
+    run would then see all-304, return early, and report a clean no-op forever."""
+    repo = await make_repo(db_session)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if "if-none-match" in request.headers:
+            return httpx.Response(304, headers=rate_limit_headers())
+        return page([user(1, 9)], etag='W/"p1"', next_page=2)
+
+    respx.get(f"{BASE}/contributors").mock(side_effect=answer)
+    async with httpx.AsyncClient() as http:
+        first = await sync_contributors(
+            db_session, fetcher_for(http, db_session, repo), repo, max_pages=1
+        )
+        stored = await db_session.scalar(
+            select(func.count()).select_from(EtagCache).where(EtagCache.repository_id == repo.id)
+        )
+        second = await sync_contributors(
+            db_session, fetcher_for(http, db_session, repo), repo, max_pages=1
+        )
+
+    assert first.truncated and stored == 0
+    assert second.truncated and second.changed is False
+    assert await status_of(db_session, repo, "contributors") is None

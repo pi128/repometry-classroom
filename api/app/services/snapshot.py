@@ -103,6 +103,10 @@ async def sync_languages(
     return stats
 
 
+class _TruncatedError(Exception):
+    """Raised inside the savepoint so a capped read rolls its ETags back."""
+
+
 @dataclass
 class _Read:
     entries: list[dict[str, Any]] = field(default_factory=list)
@@ -184,15 +188,18 @@ async def sync_contributors(
                 )
                 stats.requests += read.pages
             if read.truncated:
-                # Half a ranking presented as the ranking is worse than the last whole one.
-                stats.truncated.append(f"contributors page cap of {max_pages} reached")
-                return stats
+                # Half a ranking presented as the ranking is worse than the last whole
+                # one. Roll back: kept ETags would make the next capped run all-304 and
+                # hide the truncation for good.
+                raise _TruncatedError
 
             await _replace_contributors(session, repository, read.entries)
             stats.changed = True
             stats.count = len(read.entries)
             stats.unavailable = None if read.entries else "empty_repository"
             await _set_status(session, repository.id, CONTRIBUTORS, stats.unavailable)
+    except _TruncatedError:
+        stats.truncated.append(f"contributors page cap of {max_pages} reached")
     except ResourceTooLargeError:
         # It can never be refreshed again, so keeping the old list would be
         # keeping a list that is silently and permanently stale.
