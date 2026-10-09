@@ -1,6 +1,6 @@
 # Phase 4 — Repository overview: summary, languages, contributors
 
-Status: design approved in conversation 2026-10-09; awaiting review of this document.
+Status: approved 2026-10-09. Step zero ran the same day; its findings (`docs/github-api-findings.md` §11) are folded in below.
 
 ## Why this phase, and why now
 
@@ -42,7 +42,10 @@ append the results to that file:
    (`{}` expected).
 
 Any finding that contradicts this spec changes the spec before the plan is
-written against it.
+written against it. **Done 2026-10-09** -- see findings §11. Three corrections
+came out of it and are already applied below: anonymous contributors interleave
+with linked ones (no "top 500" claim), a 304 on page one does not mean the list
+is unchanged, and the too-large 403 is not retried but *would* fail the whole run.
 
 ## Data
 
@@ -97,8 +100,15 @@ A new step after the metadata step, `sync_repository_snapshot`, in
   `max_pages` cap.
 - **Snapshots, not watermarks.** Neither endpoint has an "updated since", so each
   is replaced whole: delete the repository's rows, insert the new ones, inside the
-  sync's transaction. A 304 on the first page (or on `/languages`) means no change
-  and touches nothing.
+  sync's transaction.
+- **Languages** is one request: 304 means no change and touches nothing.
+- **Contributors** read every page conditionally. Only **all pages 304** means no
+  change. If any page returns 200, the 304 pages' bodies are not available (the
+  cache holds ETags, not payloads), so the list is re-read from page one with
+  `RestFetcher.get(..., conditional=False)` -- a new flag that sends no
+  `If-None-Match` but still records the returned ETag -- and replaced whole. A
+  changed list therefore costs up to twice its page count; an unchanged one costs
+  nothing against the primary limit.
 - Contributors are only replaced if **every** page was read; a page cap or error
   midway leaves the previous snapshot in place and records the resource as
   truncated in `SyncStats`, because half a ranking presented as the ranking is
@@ -121,7 +131,7 @@ up with no extra wiring.
 | Situation | Behaviour |
 |---|---|
 | Empty repository: `/contributors` returns 204 with no body | `RestFetcher.get` returns `payload=None` for 204 instead of calling `.json()` (today it would raise). Snapshot stores zero contributors; API reports `unavailable: "empty_repository"`. |
-| Repository too large for `/contributors` (403, message per the probe) | New `ResourceTooLargeError`, raised **before** `classify()` can treat the 403 as a secondary rate limit and retry it. The sync records `unavailable: "too_large"` for contributors and **carries on**: languages, PRs, issues and commits still sync. The previous snapshot is cleared, since it can no longer be refreshed and would otherwise be silently stale. |
+| Repository too large for `/contributors` (403 `"…too large to list contributors…"`, no `Retry-After`) | `classify()` already declines to retry it (findings §11) but the generic `GithubError` would fail the whole run. `RestFetcher.get` raises a new `ResourceTooLargeError` for a 403 whose message contains "too large", checked before the generic error. The sync records `unavailable: "too_large"` for contributors and **carries on**: languages, PRs, issues and commits still sync. The previous snapshot is cleared, since it can no longer be refreshed and would otherwise be silently stale. |
 | Never synced | Summary fields null, lists empty, API says `unavailable: "not_synced"`. |
 | Any other failure in the snapshot step | Fails the step like any other resource (existing behaviour: run row records the error), previous snapshot kept. |
 | One dashboard section's request fails | That section shows its own error box; the others render (`useOverview` and `useContributors` are independent queries). |
@@ -158,9 +168,9 @@ items sorted by bytes descending.
 ```json
 {
   "since": "...", "until": "...",
-  "all_time": { "items": [{ "position": 1, "login": "...", "avatar_url": "...",
+  "all_time": { "items": [{ "position": 1, "login": "...", "name": null, "avatar_url": "...",
                             "anonymous": false, "is_bot": false, "contributions": 812 }],
-                "total": 412, "anonymous_count": 3, "unavailable": null },
+                "total": 817, "anonymous_count": 359, "unavailable": null },
   "window": { "people": [{ "login": "...", "avatar_url": "...", "email_only": false,
                            "commits": 4, "prs_opened": 2, "prs_merged": 2, "reviews": 7 }],
               "bot_activity": { "commits": 9, "prs_opened": 3, "prs_merged": 3, "reviews": 0 } }
@@ -186,6 +196,9 @@ Window rules, each on the event that the count is about, `[since, until)`:
   show.
 - `all_time.items` keeps GitHub's order and includes bots flagged `is_bot`; the
   web shows them dimmed rather than hiding GitHub's own ranking.
+- Anonymous entries return `login: null` and the commit `name`. **The stored email
+  is never returned by the API**: it is kept only so the bot-email pattern can
+  flag `…[bot]@users.noreply.github.com` entries as bots.
 
 Queries live in `app/metrics/contributors.py` as a pure function of
 (session, repository id, window, bot logins), following ADR 0011; routers stay
@@ -208,9 +221,11 @@ The repository page becomes four sections, top to bottom.
    - In this window: sortable table (person, commits, PRs opened, merged,
      reviews), top 25 with "Show all", then a bot line ("Bots: 9 commits, 3 PRs —
      excluded"). Empty window → "No human activity in this window".
-   - All time: GitHub's ranking with a contributions bar per row, the note that
-     GitHub ranks by commits only, "N anonymous contributors" when present, and
-     "Too many contributors for GitHub to list" for `too_large`.
+   - All time: GitHub's ranking with a contributions bar per row, top 25 with
+     "Show all"; the note that GitHub ranks by commits only; anonymous rows show
+     the commit name with an "unmatched email" tag (never the email itself), and a
+     footer "N contributors whose commit email GitHub couldn't match to an
+     account"; "Too many contributors for GitHub to list" for `too_large`.
 
 `RepositoryView` owns `days` and renders the four. New hooks `useOverview` and
 `useContributors(id, days)` mirror `useMetrics`.
@@ -226,10 +241,12 @@ Same two layers as Phase 3, plus the probe.
    inclusive/exclusive on each of the four timestamps; language shares summing
    to 1 and the `NOASSERTION` / empty-homepage normalisation. Each gets the
    break-it-and-watch-it-fail check from `docs/test-plan.md`.
-2. **Sync behaviour** with respx: 204 empty body; 403 too-large is not retried and
-   does not fail the run; a truncated contributor read keeps the old snapshot;
-   304 on page one changes nothing; the 403 that *is* a secondary rate limit is
-   still retried (the regression the new error type could cause).
+2. **Sync behaviour** with respx: 204 empty body; 403 too-large raises
+   `ResourceTooLargeError` and does not fail the run; a truncated contributor read
+   keeps the old snapshot; all pages 304 changes nothing; **page one 304 but last
+   page 200 re-reads unconditionally and picks up the new contributor** (the
+   finding-§11 case); the 403 that *is* a secondary rate limit is still retried
+   (the regression the new error type could cause).
 3. **Golden file** extended: the pydantic overview and all-time contributor list
    (from the fixture) and the window contributor table for the existing golden
    window, regenerated only by `scripts/update_golden.py`. Spot-check at least
