@@ -330,3 +330,42 @@ async def test_expected_index_exists(db_session: AsyncSession, table: str, index
         {"t": table, "i": index},
     )
     assert found == 1, f"{index} is missing from {table}"
+
+
+async def test_snapshot_rows_cascade_with_their_repository(db_session: AsyncSession) -> None:
+    from sqlalchemy import func, select
+
+    from app.models import RepositoryContributor, RepositoryLanguage, RepositorySnapshotStatus
+
+    repo = Repository(github_node_id="R_snap", owner="a", name="b")
+    db_session.add(repo)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            RepositoryLanguage(repository_id=repo.id, language="Python", bytes=10),
+            RepositoryContributor(
+                repository_id=repo.id,
+                position=1,
+                anonymous_name="Ann",
+                anonymous_email="ann@example.com",
+                contributions=3,
+            ),
+            RepositorySnapshotStatus(
+                repository_id=repo.id, resource="contributors", unavailable_reason="too_large"
+            ),
+        ]
+    )
+    await db_session.flush()
+    await db_session.delete(repo)
+    await db_session.flush()
+    for model in (RepositoryLanguage, RepositoryContributor, RepositorySnapshotStatus):
+        assert await db_session.scalar(select(func.count()).select_from(model)) == 0
+
+
+async def test_topics_default_to_an_empty_list(db_session: AsyncSession) -> None:
+    repo = Repository(github_node_id="R_topics", owner="a", name="b")
+    db_session.add(repo)
+    await db_session.flush()
+    await db_session.refresh(repo)
+    assert repo.topics == []
+    assert repo.stars is None

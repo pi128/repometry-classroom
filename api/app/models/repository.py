@@ -9,7 +9,8 @@ one, exactly as two actors can share a login.
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Identity, Index, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Identity, Index, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -30,6 +31,25 @@ class Repository(Base):
     # turns private after we synced it is visible as such rather than as a
     # mysterious run of 404s.
     is_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+    # Summary facts, read from the same /repos payload as the fields above. All
+    # nullable: "GitHub did not say" must stay distinguishable from zero.
+    description: Mapped[str | None] = mapped_column(Text, default=None)
+    homepage: Mapped[str | None] = mapped_column(String(1024), default=None)
+    stars: Mapped[int | None] = mapped_column(Integer, default=None)
+    forks: Mapped[int | None] = mapped_column(Integer, default=None)
+    # subscribers_count. GitHub's `watchers_count` is a legacy alias for stars.
+    watchers: Mapped[int | None] = mapped_column(Integer, default=None)
+    # open_issues_count, named for what it counts: GitHub includes open PRs.
+    open_issues_and_prs: Mapped[int | None] = mapped_column(Integer, default=None)
+    license_spdx: Mapped[str | None] = mapped_column(String(100), default=None)
+    topics: Mapped[list[str]] = mapped_column(ARRAY(String(100)), default=list, server_default="{}")
+    archived: Mapped[bool | None] = mapped_column(Boolean, default=None)
+    primary_language: Mapped[str | None] = mapped_column(String(100), default=None)
+    github_created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
     # Nullable: a repository outlives the person who added it, and everyone with
     # access syncs the same rows.
