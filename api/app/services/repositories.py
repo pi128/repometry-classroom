@@ -32,15 +32,53 @@ class RepositoryFacts:
     name: str
     default_branch: str
     is_private: bool
+    description: str | None = None
+    homepage: str | None = None
+    stars: int | None = None
+    forks: int | None = None
+    watchers: int | None = None
+    open_issues_and_prs: int | None = None
+    license_spdx: str | None = None
+    topics: tuple[str, ...] = ()
+    archived: bool | None = None
+    primary_language: str | None = None
+    github_created_at: datetime | None = None
+    pushed_at: datetime | None = None
+
+
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _moment(value: Any) -> datetime | None:
+    return datetime.fromisoformat(value) if isinstance(value, str) and value else None
 
 
 def parse_facts(payload: dict[str, Any]) -> RepositoryFacts:
+    license_block = payload.get("license") or {}
+    spdx = license_block.get("spdx_id") if isinstance(license_block, dict) else None
+    archived = payload.get("archived")
     return RepositoryFacts(
         node_id=payload["node_id"],
         owner=payload["owner"]["login"],
         name=payload["name"],
         default_branch=payload.get("default_branch") or "main",
         is_private=bool(payload.get("private")),
+        description=payload.get("description") or None,
+        # GitHub sends "" for "no homepage set".
+        homepage=payload.get("homepage") or None,
+        stars=_int(payload.get("stargazers_count")),
+        forks=_int(payload.get("forks_count")),
+        # subscribers_count: `watchers_count` is a legacy alias for stars.
+        watchers=_int(payload.get("subscribers_count")),
+        open_issues_and_prs=_int(payload.get("open_issues_count")),
+        # NOASSERTION is GitHub's "a license file exists but we could not tell which".
+        license_spdx=spdx if spdx and spdx != "NOASSERTION" else None,
+        topics=tuple(str(t) for t in payload.get("topics") or ()),
+        archived=archived if isinstance(archived, bool) else None,
+        primary_language=payload.get("language") or None,
+        github_created_at=_moment(payload.get("created_at")),
+        pushed_at=_moment(payload.get("pushed_at")),
     )
 
 
@@ -53,6 +91,20 @@ async def upsert_repository(
     transferred between syncs keeps its rows instead of arriving as a second
     repository with the same history.
     """
+    summary = {
+        "description": facts.description,
+        "homepage": facts.homepage,
+        "stars": facts.stars,
+        "forks": facts.forks,
+        "watchers": facts.watchers,
+        "open_issues_and_prs": facts.open_issues_and_prs,
+        "license_spdx": facts.license_spdx,
+        "topics": list(facts.topics),
+        "archived": facts.archived,
+        "primary_language": facts.primary_language,
+        "github_created_at": facts.github_created_at,
+        "pushed_at": facts.pushed_at,
+    }
     statement = (
         insert(Repository)
         .values(
@@ -62,6 +114,7 @@ async def upsert_repository(
             default_branch=facts.default_branch,
             is_private=facts.is_private,
             added_by_user_id=added_by,
+            **summary,
         )
         .on_conflict_do_update(
             index_elements=[Repository.github_node_id],
@@ -70,6 +123,7 @@ async def upsert_repository(
                 "name": facts.name,
                 "default_branch": facts.default_branch,
                 "is_private": facts.is_private,
+                **summary,
             },
         )
         .returning(Repository.id)
@@ -123,12 +177,20 @@ async def check_access(
         return cached.has_access
 
     try:
-        await fetcher.get(f"/repos/{repository.owner}/{repository.name}", interactive=True)
+        result = await fetcher.get(f"/repos/{repository.owner}/{repository.name}", interactive=True)
         allowed = True
     except ResourceNotFoundError:
         # 404 is GitHub's answer for both "gone" and "not yours". Either way this
         # token may not read it.
         allowed = False
+        result = None
+
+    # The fetch shares the repository's ETag store with the sync. Discarding a
+    # 200 here would leave the next sync a 304 and the page the stale facts.
+    if result is not None and not result.not_modified and isinstance(result.payload, dict):
+        await upsert_repository(
+            session, parse_facts(result.payload), added_by=repository.added_by_user_id
+        )
 
     await record_access(session, user_id=user.id, repository_id=repository.id, has_access=allowed)
     if not allowed:
