@@ -2,19 +2,19 @@ import { useQuery } from '@tanstack/react-query'
 
 import AddRepository from './components/AddRepository'
 import AuthNotice from './components/AuthNotice'
-import MetricsView from './components/MetricsView'
 import RepositoryList from './components/RepositoryList'
+import RepositoryView from './components/RepositoryView'
 import SignInPanel from './components/SignInPanel'
 import UserBadge from './components/UserBadge'
 import { useMe } from './hooks/useMe'
 import { fetchHealth } from './lib/api'
 
 /**
- * Phase 3 shell.
+ * Phase 4 shell.
  *
  * Signed out, it offers sign-in. Signed in, it lists repositories, says when each
- * was last read, and lets one be synced now. A repository's metrics open from
- * `?repo=<id>`. Every figure shown comes from the API; there is no sample chart,
+ * was last read, and lets one be synced now. A repository's page (summary, languages,
+ * metrics, contributors) opens from `?repo=<id>`. Every figure shown comes from the API; there is no sample chart,
  * because a fake number that looks real in a demo is worse than an empty screen.
  */
 export default function App() {
@@ -48,7 +48,7 @@ export default function App() {
 
         {!isPending && !isError && !me && <SignInPanel />}
 
-        {me && metricsFor !== null && <MetricsView repositoryId={metricsFor} />}
+        {me && metricsFor !== null && <RepositoryView repositoryId={metricsFor} />}
 
         {me && metricsFor === null && (
           <div className="space-y-6">
