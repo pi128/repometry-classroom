@@ -23,6 +23,7 @@ from app.services.commits import sync_commits
 from app.services.issues import sync_issues
 from app.services.pull_requests import sync_pull_requests
 from app.services.repositories import parse_facts, upsert_repository
+from app.services.snapshot import sync_contributors, sync_languages
 
 FIXTURE_PATH = (
     pathlib.Path(__file__).resolve().parents[1] / "tests/fixtures/pydantic-pydantic.json.gz"
@@ -53,6 +54,10 @@ class _FixtureFetcher:
             payload = self._bundle["issues"]
         elif path.endswith("/commits"):
             payload = self._bundle["commits"]
+        elif path.endswith("/languages"):
+            payload = self._bundle.get("languages", {})
+        elif path.endswith("/contributors"):
+            payload = self._bundle.get("contributors", [])
         return FetchResult(200, False, payload, httpx.Headers({}), 1)
 
 
@@ -89,6 +94,8 @@ class ReplayStats:
     pull_requests_skipped: int
     commits: int
     merges: int
+    languages: int
+    contributors: int
 
 
 async def ingest_bundle(
@@ -103,6 +110,8 @@ async def ingest_bundle(
     prs = await sync_pull_requests(session, gql, repository, since=None, max_pages=10)
     issues = await sync_issues(session, rest, repository, since=None, max_pages=1)
     commits = await sync_commits(session, rest, repository, since=None, max_pages=1)
+    languages = await sync_languages(session, rest, repository)
+    contributors = await sync_contributors(session, rest, repository, max_pages=1)
     stats = ReplayStats(
         pull_requests=prs.pull_requests,
         reviews=prs.reviews,
@@ -111,5 +120,7 @@ async def ingest_bundle(
         pull_requests_skipped=issues.pull_requests_skipped,
         commits=commits.commits,
         merges=commits.merges,
+        languages=languages.count or 0,
+        contributors=contributors.count or 0,
     )
     return repository, stats

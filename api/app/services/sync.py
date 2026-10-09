@@ -4,8 +4,10 @@ One resource is synced today -- the repository's own metadata -- and it is a rea
 one rather than a stand-in: it refreshes the default branch and visibility through
 a conditional request, so the second run of an unchanged repository costs nothing
 and says so. Pull requests, issues, and commits are added to the same pipeline as
-further resources, and inherit the lock, the run row, the cursor handling, and the
-statistics without changing any of it.
+further resources, and so are the repository snapshot resources (languages and
+contributors), which are replaced wholesale rather than synced by cursor. They
+inherit the lock, the run row, the cursor handling, and the statistics without
+changing any of it.
 
 Every run is bracketed by a lock and a `sync_runs` row, so that "what happened
 last time" is a query rather than a guess, and a failure is a row with an error
@@ -30,6 +32,7 @@ from app.services.commits import sync_commits
 from app.services.issues import sync_issues
 from app.services.pull_requests import sync_pull_requests
 from app.services.repositories import parse_facts, upsert_repository
+from app.services.snapshot import sync_contributors, sync_languages
 from app.services.sync_runs import finish_run, repository_lock, start_run
 
 log = structlog.get_logger(__name__)
@@ -163,6 +166,19 @@ async def run_sync(
         try:
             await sync_repository_metadata(session, fetcher, repository, stats)
             await touch_cursor(session, repository.id, "repository", datetime.now(UTC))
+
+            languages = await sync_languages(session, fetcher, repository)
+            stats.resources["languages"] = languages.as_json()
+            stats.requests += languages.requests
+            stats.not_modified += languages.not_modified
+
+            contributors = await sync_contributors(
+                session, fetcher, repository, max_pages=max_pages
+            )
+            stats.resources["contributors"] = contributors.as_json()
+            stats.requests += contributors.requests
+            stats.not_modified += contributors.not_modified
+            stats.truncated.extend(contributors.truncated)
 
             since = await read_cursor(session, repository.id, "pull_requests")
             pull_requests = await sync_pull_requests(

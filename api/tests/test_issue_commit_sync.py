@@ -150,7 +150,19 @@ def mock_base(
     commit_route = respx.get(host="api.github.com", path="/repos/encode/httpx/commits").mock(
         return_value=httpx.Response(200, json=commits or [], headers=limits())
     )
-    return {"repository": repo_route, "issues": issue_route, "commits": commit_route}
+    language_route = respx.get(host="api.github.com", path="/repos/encode/httpx/languages").mock(
+        return_value=httpx.Response(200, json={"Python": 10}, headers=limits())
+    )
+    contributor_route = respx.get(
+        host="api.github.com", path="/repos/encode/httpx/contributors"
+    ).mock(return_value=httpx.Response(204, headers=limits()))
+    return {
+        "repository": repo_route,
+        "issues": issue_route,
+        "commits": commit_route,
+        "languages": language_route,
+        "contributors": contributor_route,
+    }
 
 
 async def sign_in_and_add(client: httpx.AsyncClient) -> int:
