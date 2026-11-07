@@ -24,7 +24,7 @@ export default function AuthNotice() {
   if (!message) return null
 
   return (
-    <p role="status" className="mb-4 rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900">
+    <p role="status" className="glass mb-6 px-5 py-3 text-sm text-amber-900">
       {message}
     </p>
   )

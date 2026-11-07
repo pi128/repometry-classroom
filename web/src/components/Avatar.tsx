@@ -18,7 +18,7 @@ export default function Avatar({ login, url }: AvatarProps) {
     return (
       <span
         aria-hidden="true"
-        className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-300 text-sm font-semibold text-slate-700"
+        className="flex h-8 w-8 items-center justify-center rounded-full bg-stone-300 text-sm font-semibold text-stone-700"
       >
         {login.slice(0, 1).toUpperCase()}
       </span>
@@ -26,6 +26,12 @@ export default function Avatar({ login, url }: AvatarProps) {
   }
 
   return (
-    <img src={safe} alt="" width={32} height={32} className="h-8 w-8 rounded-full bg-slate-200" />
+    <img
+      src={safe}
+      alt=""
+      width={32}
+      height={32}
+      className="h-8 w-8 rounded-full bg-stone-200 ring-2 ring-white/70"
+    />
   )
 }

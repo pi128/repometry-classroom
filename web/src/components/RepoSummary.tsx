@@ -8,9 +8,9 @@ function Fact({ label, value, missing }: { label: string; value: string | null; 
       {value === null ? (
         <span title={missing}>—</span>
       ) : (
-        <span className="font-medium text-slate-900">{value}</span>
+        <span className="font-semibold text-stone-900">{value}</span>
       )}
-      <span className="text-slate-500">{label}</span>
+      <span className="text-stone-600">{label}</span>
     </li>
   )
 }
@@ -27,9 +27,9 @@ const date = (iso: string | null) =>
 export default function RepoSummary({ summary }: { summary: Summary }) {
   const count = (n: number | null) => (n === null ? null : formatCount(n))
   return (
-    <section aria-label="Summary" className="space-y-3">
+    <section aria-label="Summary" className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-xl font-semibold">
+        <h2 className="text-3xl font-semibold tracking-tight">
           <a
             href={`https://github.com/${summary.owner}/${summary.name}`}
             className="hover:underline"
@@ -45,8 +45,8 @@ export default function RepoSummary({ summary }: { summary: Summary }) {
           </span>
         )}
       </div>
-      {summary.description && <p className="text-slate-700">{summary.description}</p>}
-      <ul aria-label="Repository facts" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      {summary.description && <p className="max-w-2xl text-stone-700">{summary.description}</p>}
+      <ul aria-label="Repository facts" className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm">
         <Fact label="stars" value={count(summary.stars)} missing="Star count not reported" />
         <Fact label="forks" value={count(summary.forks)} missing="Fork count not reported" />
         <Fact
@@ -70,14 +70,17 @@ export default function RepoSummary({ summary }: { summary: Summary }) {
       {summary.topics.length > 0 && (
         <ul aria-label="Topics" className="flex flex-wrap gap-1">
           {summary.topics.map((topic) => (
-            <li key={topic} className="rounded-full bg-sky-50 px-2 py-0.5 text-xs text-sky-800">
+            <li
+              key={topic}
+              className="rounded-full border border-white/70 bg-white/50 px-2.5 py-0.5 text-xs text-stone-800"
+            >
               {topic}
             </li>
           ))}
         </ul>
       )}
       <p
-        className={`text-sm ${isStale(summary.last_synced_at) ? 'text-amber-700' : 'text-slate-500'}`}
+        className={`text-sm ${isStale(summary.last_synced_at) ? 'text-amber-800' : 'text-stone-600'}`}
       >
         {summary.last_synced_at === null
           ? 'Never synced — sync this repository to see its data'
