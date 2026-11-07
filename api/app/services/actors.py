@@ -77,7 +77,10 @@ async def upsert_actors(session: AsyncSession, actors: Iterable[ActorFacts]) -> 
     requests names the same reviewers over and over, and issuing a round trip for
     each mention is most of the time a sync spends not waiting on GitHub.
     """
-    unique = {actor.node_id: actor for actor in actors}
+    # Sorted, so every transaction locks `github_actors` rows in the same order.
+    # Two repositories syncing at once name many of the same people; in whatever
+    # order each page happened to list them, they deadlocked.
+    unique = {actor.node_id: actor for actor in sorted(actors, key=lambda a: a.node_id)}
     if not unique:
         return {}
 

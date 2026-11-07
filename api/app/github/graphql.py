@@ -94,46 +94,66 @@ class GraphqlClient:
         attempt = 0
         while True:
             attempt += 1
-            response = await self._http.post(
-                GRAPHQL_URL,
-                json={"query": query, "variables": dict(variables or {})},
-                headers={
-                    "Authorization": f"Bearer {self._token}",
-                    "Accept": "application/vnd.github+json",
-                },
-                timeout=TIMEOUT,
-            )
-
-            if response.status_code == httpx.codes.UNAUTHORIZED:
-                raise TokenRevokedError("GitHub rejected the stored token")
-
-            if response.is_success:
-                return self._interpret(response, attempt)
-
-            decision = classify(response)
-            if not decision.should_retry:
-                raise GithubError(
-                    f"GraphQL request failed with {response.status_code} ({decision.reason})"
+            status: int | None
+            retry_after: float | None = None
+            try:
+                response = await self._http.post(
+                    GRAPHQL_URL,
+                    json={"query": query, "variables": dict(variables or {})},
+                    headers={
+                        "Authorization": f"Bearer {self._token}",
+                        "Accept": "application/vnd.github+json",
+                    },
+                    timeout=TIMEOUT,
                 )
+            except httpx.TransportError as exc:
+                # Seen live: GitHub held a heavy pull request page past the read
+                # timeout. Retry it like a 502. Raw, the httpx exception escaped
+                # the sync, which only ends cleanly on a GithubError.
+                status = None
+                reason = f"transport_{exc.__class__.__name__}"
+            else:
+                status = response.status_code
+                if status == httpx.codes.UNAUTHORIZED:
+                    raise TokenRevokedError("GitHub rejected the stored token")
+
+                if response.is_success:
+                    try:
+                        body = response.json()
+                    except ValueError:
+                        # GitHub sometimes answers a slow query with a 200 and
+                        # an empty body. Retry it like a 502.
+                        body = None
+                    if isinstance(body, dict):
+                        return self._interpret(body, attempt)
+                    reason = "unreadable_200"
+                else:
+                    decision = classify(response)
+                    if not decision.should_retry:
+                        raise GithubError(
+                            f"GraphQL request failed with {status} ({decision.reason})"
+                        )
+                    retry_after = decision.retry_after
+                    reason = decision.reason
+
             if self._policy.gives_up_after(attempt):
                 raise RetriesExhaustedError(
-                    f"GraphQL request still failing after {attempt} attempts",
+                    f"GraphQL request still failing after {attempt} attempts ({reason})",
                     attempts=attempt,
-                    last_status=response.status_code,
+                    last_status=status,
                 )
 
-            delay = self._policy.delay_for(attempt, retry_after=decision.retry_after, rng=self._rng)
+            delay = self._policy.delay_for(attempt, retry_after=retry_after, rng=self._rng)
             log.info(
                 "graphql_retry",
-                status=response.status_code,
-                reason=decision.reason,
+                status=status,
+                reason=reason,
                 attempt=attempt,
                 delay_seconds=round(delay, 2),
             )
             await self._sleep(delay)
 
-    def _interpret(self, response: httpx.Response, attempt: int) -> GraphqlResult:
-        body = response.json()
+    def _interpret(self, body: dict[str, Any], attempt: int) -> GraphqlResult:
         data = body.get("data") or {}
 
         # Record the budget before raising on errors: a failed query still spent

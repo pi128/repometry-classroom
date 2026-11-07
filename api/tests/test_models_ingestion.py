@@ -9,6 +9,7 @@ sharing a SHA, commits with no linkable author.
 """
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -369,3 +370,35 @@ async def test_topics_default_to_an_empty_list(db_session: AsyncSession) -> None
     await db_session.refresh(repo)
     assert repo.topics == []
     assert repo.stars is None
+
+
+async def test_actors_are_upserted_in_one_stable_order(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Seen live: two repositories syncing at once deadlocked in Postgres.
+
+    Each multi-row upsert locks its `github_actors` rows in the order given, and
+    two syncs naming the same people in different orders wait on each other.
+    Sorting by node ID gives every transaction the same lock order.
+    """
+    from app.services.actors import ActorFacts, upsert_actors
+
+    seen: list[list[str]] = []
+    real_execute = db_session.execute
+
+    async def spy(statement: Any, *args: Any, **kwargs: Any) -> Any:
+        params = statement.compile().params
+        ids = [v for k, v in params.items() if k.startswith("github_node_id")]
+        if ids:
+            seen.append(ids)
+        return await real_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", spy)
+
+    facts = [
+        ActorFacts(node_id=n, login=n, avatar_url=None, is_bot=False) for n in ("U_c", "U_a", "U_b")
+    ]
+    mapping = await upsert_actors(db_session, facts)
+
+    assert seen[0] == ["U_a", "U_b", "U_c"]
+    assert set(mapping) == {"U_a", "U_b", "U_c"}

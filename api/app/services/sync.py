@@ -233,6 +233,26 @@ async def run_sync(
                 error=str(exc),
             )
             raise
+        except Exception as exc:
+            # Anything else -- a database error, a bug -- still has to end the
+            # run. Uncaught, it left the row `running` for good, and the page
+            # showed a sync that never finished. The session may be unusable
+            # after a database error, so roll it back before recording.
+            label = f"{repository.owner}/{repository.name}"
+            await session.rollback()
+            # Rollback expires every loaded row; reload the run explicitly, since
+            # an implicit lazy load is not allowed under asyncio.
+            await session.refresh(run)
+            await finish_run(
+                session,
+                run,
+                status="failed",
+                stats=stats.as_json(),
+                error=f"Unexpected error: {exc.__class__.__name__}: {exc}",
+            )
+            await session.commit()
+            log.exception("sync_crashed", repository=label)
+            raise
 
         await finish_run(session, run, status="succeeded", stats=stats.as_json())
         await session.commit()
