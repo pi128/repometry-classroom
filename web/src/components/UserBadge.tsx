@@ -7,7 +7,7 @@ export default function UserBadge({ me }: { me: Me }) {
 
   return (
     <div className="flex items-center gap-2 sm:gap-3">
-      <Avatar login={me.login} url={me.avatar_url} />
+      <Avatar login={me.login} url={me.avatar_url} ring />
       <span className="text-sm text-stone-700">
         <span className="hidden sm:inline">Welcome, </span>
         <span className="font-medium text-stone-900">{me.login}</span>

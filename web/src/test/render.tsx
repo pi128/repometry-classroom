@@ -20,6 +20,8 @@ interface RouteResponses {
   metrics?: Response | (() => Response)
   overview?: Response | (() => Response)
   contributors?: Response | (() => Response)
+  activity?: Response | (() => Response)
+  hub?: Response | (() => Response)
 }
 
 function pick(value: Response | (() => Response) | undefined, fallback: Response): Response {
@@ -44,6 +46,12 @@ export function mockApi(routes: RouteResponses) {
     }
     if (url.includes('/overview')) {
       return pick(routes.overview, new Response(JSON.stringify(OVERVIEW)))
+    }
+    if (url.includes('/activity')) {
+      return pick(routes.activity, new Response(JSON.stringify(ACTIVITY)))
+    }
+    if (url.includes('/api/hub')) {
+      return pick(routes.hub, new Response(JSON.stringify(HUB)))
     }
     if (url.includes('/contributors')) {
       return pick(routes.contributors, new Response(JSON.stringify(CONTRIBUTORS)))
@@ -240,4 +248,80 @@ export const CONTRIBUTORS = {
     ],
     bot_activity: { commits: 9, prs_opened: 3, prs_merged: 3, reviews: 0 },
   },
+}
+
+const activityWeek = (i: number) => `2026-06-${String(1 + i * 7).padStart(2, '0')}`
+
+export const ACTIVITY = {
+  since: '2026-06-02T00:00:00Z',
+  until: '2026-08-31T00:00:00Z',
+  commits: {
+    total: 12,
+    authors: 3,
+    // Monday 09:00 UTC is the busiest hour.
+    grid: Array.from({ length: 7 }, (_, d) =>
+      Array.from({ length: 24 }, (_, h) => (d === 0 && h === 9 ? 5 : d < 5 && h === 14 ? 1 : 0))
+    ),
+    weekly: [0, 1, 2, 3].map((i) => ({ week: activityWeek(i), commits: 3, authors: 2 })),
+  },
+  issues: {
+    opened: 6,
+    closed: 4,
+    open_now: 9,
+    closed_by_reason: { completed: 3, not_planned: 1 },
+    weekly: [0, 1, 2, 3].map((i) => ({
+      week: activityWeek(i),
+      opened: 2,
+      closed: 1,
+      open_at_end: 6 + i,
+    })),
+  },
+}
+
+export const HUB = {
+  since: '2026-06-02T00:00:00Z',
+  until: '2026-08-31T00:00:00Z',
+  totals: {
+    repositories: 2,
+    synced: 1,
+    merged_prs: 40,
+    merged_unreviewed: 6,
+    commits: 120,
+    issues_opened: 15,
+    issues_closed: 11,
+    issues_open: 30,
+    people: 18,
+  },
+  repositories: [
+    {
+      id: 1,
+      owner: 'pydantic',
+      name: 'pydantic',
+      last_synced_at: '2026-08-30T12:00:00Z',
+      cycle_time: { median: 7200, n: 40 },
+      time_to_first_review: { median: 3600, n: 30 },
+      merged_prs: 40,
+      merged_unreviewed: 6,
+      commits: 120,
+      issues_opened: 15,
+      issues_closed: 11,
+      issues_open: 30,
+      people: 18,
+    },
+    {
+      id: 2,
+      owner: 'encode',
+      name: 'httpx',
+      last_synced_at: null,
+      cycle_time: { median: null, n: 0 },
+      time_to_first_review: { median: null, n: 0 },
+      merged_prs: 0,
+      merged_unreviewed: 0,
+      commits: 0,
+      issues_opened: 0,
+      issues_closed: 0,
+      issues_open: 0,
+      people: 0,
+    },
+  ],
 }

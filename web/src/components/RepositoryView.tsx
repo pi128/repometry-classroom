@@ -3,7 +3,11 @@ import { useState } from 'react'
 import { useOverview } from '../hooks/useOverview'
 import { ApiError } from '../lib/api'
 import { WINDOW_CHOICES } from '../lib/metrics'
+import { stagger } from '../lib/motion'
 import LanguageBar from './LanguageBar'
+import ActivityPanels from './ActivityPanels'
+import ContributorsPanel from './ContributorsPanel'
+import DeliveryDashboard from './DeliveryDashboard'
 import MetricsView from './MetricsView'
 import RepoSummary from './RepoSummary'
 
@@ -17,7 +21,7 @@ export default function RepositoryView({ repositoryId }: { repositoryId: number 
   const overview = useOverview(repositoryId)
 
   return (
-    <div className="space-y-8">
+    <div id="overview" className="scroll-mt-24 space-y-8">
       <a href="/" className="btn-glass px-4 py-1.5 text-sm">
         &larr; All repositories
       </a>
@@ -35,13 +39,13 @@ export default function RepositoryView({ repositoryId }: { repositoryId: number 
         </p>
       )}
       {overview.data && (
-        <div className="glass grid gap-8 p-6 sm:p-8 lg:grid-cols-[1.4fr_1fr]">
+        <div className="glass iridescent enter grid gap-8 p-6 sm:p-8 lg:grid-cols-[1.4fr_1fr]">
           <RepoSummary summary={overview.data.summary} />
           <LanguageBar languages={overview.data.languages} />
         </div>
       )}
 
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="enter flex flex-wrap items-end justify-between gap-4" style={stagger(1)}>
         <div>
           <h2 className="text-2xl font-semibold tracking-tight">Delivery metrics</h2>
           <p className="text-sm text-stone-600">Seven measures of how work moves through review.</p>
@@ -55,7 +59,7 @@ export default function RepositoryView({ repositoryId }: { repositoryId: number 
               onClick={() => setDays(choice)}
               className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
                 days === choice
-                  ? 'bg-stone-900 text-stone-50 shadow-md'
+                  ? 'bg-gradient-to-br from-violet-500 to-violet-700 text-[#fff] shadow-md shadow-violet-500/40'
                   : 'text-stone-700 hover:bg-white/60'
               }`}
             >
@@ -65,7 +69,18 @@ export default function RepositoryView({ repositoryId }: { repositoryId: number 
         </div>
       </div>
 
-      <MetricsView repositoryId={repositoryId} days={days} />
+      <DeliveryDashboard repositoryId={repositoryId} days={days} />
+
+      <div id="activity" className="scroll-mt-24">
+        <ActivityPanels repositoryId={repositoryId} days={days} />
+      </div>
+
+      <ContributorsPanel repositoryId={repositoryId} days={days} />
+
+      <div id="all-metrics" className="scroll-mt-24">
+        <h2 className="mb-4 text-xl font-semibold tracking-tight">All seven metrics</h2>
+        <MetricsView repositoryId={repositoryId} days={days} />
+      </div>
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import { useRepositories } from '../hooks/useRepositories'
+import { stagger } from '../lib/motion'
 import RepositoryRow from './RepositoryRow'
 
 export default function RepositoryList() {
@@ -31,11 +32,16 @@ export default function RepositoryList() {
   }
 
   return (
-    <section className="glass p-2 sm:p-3">
-      <h2 className="px-4 pt-3 pb-1 text-sm font-semibold text-stone-700">Your repositories</h2>
+    <section className="glass enter p-2 sm:p-3" style={stagger(4)}>
+      <h2 className="flex items-center gap-2 px-4 pt-3 pb-1 text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">
+        Your repositories
+        <span className="rounded-full bg-violet-600 px-2 py-0.5 text-[11px] tracking-normal text-[#fff]">
+          {data.length}
+        </span>
+      </h2>
       <ul>
-        {data.map((repository) => (
-          <RepositoryRow key={repository.id} repository={repository} />
+        {data.map((repository, i) => (
+          <RepositoryRow key={repository.id} repository={repository} index={i} />
         ))}
       </ul>
     </section>

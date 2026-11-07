@@ -1,0 +1,37 @@
+import { type CSSProperties, useEffect, useState } from 'react'
+
+/** True when the visitor's system asks for less motion. Missing matchMedia (jsdom) counts as no. */
+export function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
+/**
+ * A number that counts up from zero to `target` with an ease-out, restarting
+ * whenever the target changes. Shows the final value at once under reduced motion.
+ */
+export function useCountUp(target: number, durationMs = 900): number {
+  const [value, setValue] = useState(() => (prefersReducedMotion() ? target : 0))
+
+  useEffect(() => {
+    if (prefersReducedMotion()) {
+      setValue(target)
+      return
+    }
+    let frame = 0
+    const start = performance.now()
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / durationMs)
+      setValue(target * (1 - Math.pow(1 - t, 3)))
+      if (t < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [target, durationMs])
+
+  return value
+}
+
+/** Inline style that sets a panel's place in the entrance stagger. */
+export function stagger(i: number): CSSProperties {
+  return { '--i': i } as CSSProperties
+}

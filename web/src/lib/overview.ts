@@ -16,14 +16,14 @@ export function groupLanguages(
 }
 
 export function formatCount(n: number | null): string {
-  if (n === null) return '—'
+  if (n === null) return 'n/a'
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
   if (n >= 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`
   return String(n)
 }
 
 export const UNAVAILABLE_TEXT: Record<Unavailable, string> = {
-  not_synced: 'Not synced yet — sync this repository to see it.',
+  not_synced: 'Not synced yet. Sync this repository to see it.',
   empty_repository: 'This repository is empty.',
   too_large: 'Too many contributors for GitHub to list.',
   none_detected: 'GitHub detected no programming language in this repository.',

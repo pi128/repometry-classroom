@@ -26,7 +26,7 @@ describe('groupLanguages', () => {
 
 describe('formatCount', () => {
   it.each([
-    [null, '—'],
+    [null, 'n/a'],
     [0, '0'],
     [999, '999'],
     [12345, '12.3k'],

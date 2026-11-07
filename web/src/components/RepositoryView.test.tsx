@@ -44,7 +44,7 @@ describe('repository summary', () => {
     })
     renderWithClient(<App />)
     const license = await screen.findByTitle('No license detected')
-    expect(license).toHaveTextContent('—')
+    expect(license).toHaveTextContent('n/a')
   })
 
   it('marks an archived repository', async () => {

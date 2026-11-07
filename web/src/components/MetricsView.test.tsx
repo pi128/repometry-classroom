@@ -24,7 +24,7 @@ describe('metrics view', () => {
     expect(link).toHaveAttribute('href', '?repo=1')
   })
 
-  it('shows seven cards with median, p75 and n', async () => {
+  it('shows seven cards with the median and how many items it is from', async () => {
     openMetrics()
     mockApi({ me: signedIn })
     renderWithClient(<App />)
@@ -33,7 +33,7 @@ describe('metrics view', () => {
     expect(screen.getAllByRole('article')).toHaveLength(7)
     const cycle = screen.getByRole('article', { name: /pr cycle time/i })
     expect(within(cycle).getByText('2.0 h')).toBeInTheDocument()
-    expect(within(cycle).getByText(/p75 4\.0 h · n = 100/)).toBeInTheDocument()
+    expect(within(cycle).getByText(/typical of 100 merged pull requests/)).toBeInTheDocument()
     expect(within(cycle).getByText(/3 closed without merging/)).toBeInTheDocument()
   })
 
@@ -43,7 +43,7 @@ describe('metrics view', () => {
     renderWithClient(<App />)
 
     const lead = await screen.findByRole('article', { name: /issue lead time/i })
-    expect(within(lead).getByText('Not enough data (n = 3)')).toBeInTheDocument()
+    expect(within(lead).getByText('Not enough data yet (3 so far)')).toBeInTheDocument()
     expect(within(lead).getByText(/4 closed as duplicate/)).toBeInTheDocument()
   })
 
