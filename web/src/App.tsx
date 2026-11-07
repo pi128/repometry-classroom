@@ -41,11 +41,11 @@ function Shell() {
       <div className="min-w-0 flex-1">
         <div className="page-fade sticky top-0 z-10 -mx-2 -mt-4 px-2 pt-4 pb-3 sm:-mt-6 sm:pt-6">
           <header className="glass enter flex items-center justify-between rounded-full py-2 pr-2 pl-5">
-            <a href="/" className="flex items-center gap-2.5 lg:hidden">
+            <a href="/" className={`flex items-center gap-2.5 ${me ? 'lg:hidden' : ''}`}>
               <Mark />
               <span className="text-base font-semibold tracking-tight">RepoMetry</span>
             </a>
-            <p className="hidden text-sm text-stone-500 lg:block">
+            <p className={me ? 'hidden text-sm text-stone-500 lg:block' : 'hidden'}>
               {metricsFor !== null ? 'Repositories / Dashboard' : 'Repositories'}
             </p>
             <div className="flex items-center gap-3">
@@ -110,6 +110,8 @@ function Shell() {
 
 /** Navigation that only names places that exist: the list, and the open repository's sections. */
 function Sidebar({ signedIn, repoOpen }: { signedIn: boolean; repoOpen: boolean }) {
+  // Signed out there is nowhere to go yet; an empty rail beside the sign-in card only adds noise.
+  if (!signedIn) return null
   const item = (active: boolean) =>
     `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${
       active
@@ -126,7 +128,7 @@ function Sidebar({ signedIn, repoOpen }: { signedIn: boolean; repoOpen: boolean 
         </span>
       </a>
       <hr className="my-4 border-stone-900/5" />
-      {signedIn && (
+      {
         <nav aria-label="Main" className="space-y-1">
           <p className="px-3 pb-1 text-[11px] font-semibold tracking-[0.14em] text-stone-400 uppercase">
             Main
@@ -155,7 +157,7 @@ function Sidebar({ signedIn, repoOpen }: { signedIn: boolean; repoOpen: boolean 
             </>
           )}
         </nav>
-      )}
+      }
       <p className="mt-auto px-3 text-xs leading-relaxed text-stone-500">
         Read-only: nothing is ever changed on GitHub.
       </p>
