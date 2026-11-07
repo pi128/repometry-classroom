@@ -9,6 +9,7 @@ import SignInPanel from './components/SignInPanel'
 import UserBadge from './components/UserBadge'
 import { useMe } from './hooks/useMe'
 import { fetchHealth } from './lib/api'
+import { COURSE, TEAM } from './lib/credits'
 import ThemeProvider from './components/ThemeProvider'
 import { stagger } from './lib/motion'
 import { useTheme } from './lib/theme'
@@ -252,8 +253,8 @@ function StackStatus() {
   const healthy = data?.status === 'ok' && data.database === 'ok'
 
   return (
-    <footer className="text-xs text-stone-600">
-      <span className="glass inline-flex items-center gap-2 rounded-full px-3 py-1.5">
+    <footer className="flex flex-col gap-3 text-xs text-stone-600 sm:flex-row sm:items-center sm:justify-between">
+      <span className="glass inline-flex w-fit items-center gap-2 rounded-full px-3 py-1.5">
         <span
           aria-hidden="true"
           className={`h-1.5 w-1.5 rounded-full ${healthy ? 'bg-emerald-500' : isError ? 'bg-red-500' : 'bg-stone-400'}`}
@@ -265,6 +266,11 @@ function StackStatus() {
           </span>
         )}
       </span>
+      <p className="text-stone-500 sm:text-right">
+        <span className="font-medium text-stone-700">SP-29 GitHub Analyzer</span> · {COURSE}
+        <br />
+        {TEAM.join(', ')}
+      </p>
     </footer>
   )
 }

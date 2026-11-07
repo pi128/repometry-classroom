@@ -2,6 +2,13 @@
   "name": "sp29-web",
   "private": true,
   "version": "0.1.0",
+  "description": "SP-29 GitHub Analyzer web app. Kennesaw State University, CS 4850-02 Senior Project, Fall 2026.",
+  "contributors": [
+    "Ramon Mandujano",
+    "Mikkel Welch",
+    "Jesus Orellanes",
+    "James Widner"
+  ],
   "type": "module",
   "packageManager": "pnpm@11.9.0",
   "engines": {

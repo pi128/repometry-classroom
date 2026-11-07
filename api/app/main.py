@@ -63,7 +63,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="SP-29 GitHub Analyzer API",
         version="0.1.0",
-        description="Read-only GitHub delivery metrics. This API never writes to GitHub.",
+        description=(
+            "Read-only GitHub delivery metrics. This API never writes to GitHub.\n\n"
+            "SP-29, Kennesaw State University, CS 4850-02 Senior Project, Fall 2026. "
+            "Team: Ramon Mandujano, Mikkel Welch, Jesus Orellanes, James Widner."
+        ),
         lifespan=lifespan,
     )
     app.add_middleware(
