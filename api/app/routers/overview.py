@@ -93,6 +93,7 @@ class ActivityOut(BaseModel):
 
 
 class PersonOut(ActivityOut):
+    id: str
     login: str
     avatar_url: str | None
     email_only: bool
@@ -194,6 +195,7 @@ async def get_contributors(
         window=WindowOut(
             people=[
                 PersonOut(
+                    id=p.identity,
                     login=p.login,
                     avatar_url=p.avatar_url,
                     email_only=p.email_only,

@@ -10,6 +10,7 @@ the failure mode worth designing against.
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import pytest
 import respx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -208,3 +209,82 @@ async def test_a_spent_budget_skips_without_recording_a_failure(
     assert respx.calls.call_count == 0
     assert await db_session.scalar(text("SELECT count(*) FROM sync_runs")) == 0
     assert get_budget_registry().for_user(user.id).remaining(REST) == 10
+
+
+async def test_unexpected_failure_does_not_stop_next_repository(
+    db_session: AsyncSession,
+    db_sessionmaker: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await make_user(db_session, "octocat")
+    await make_repo(db_session, "a", "broken", "R_broken", user)
+    await make_repo(db_session, "a", "healthy", "R_ok", user)
+    await db_session.commit()
+    attempted: list[str] = []
+
+    async def fake_sync(**kwargs: object) -> None:
+        repository = kwargs["repository"]
+        assert isinstance(repository, Repository)
+        attempted.append(repository.name)
+        if len(attempted) == 1:
+            raise RuntimeError("unexpected repository failure")
+
+    monkeypatch.setattr("app.scheduler.run_sync", fake_sync)
+    assert (
+        await sync_due_repositories(
+            sessionmaker=db_sessionmaker, engine=get_engine(), http=object()
+        )
+        == 1
+    )
+    assert len(attempted) == 2
+
+
+@respx.mock
+async def test_exhausted_timeout_still_syncs_next_repository(
+    db_session: AsyncSession, db_sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    mock_quiet_resources()
+    user = await make_user(db_session, "octocat")
+    await make_repo(db_session, "a", "broken", "R_broken", user)
+    await make_repo(db_session, "encode", "httpx", "R_ok", user)
+    await db_session.commit()
+    broken = respx.get("https://api.github.com/repos/a/broken").mock(
+        side_effect=httpx.ReadTimeout("network timeout")
+    )
+    healthy = respx.get("https://api.github.com/repos/encode/httpx").respond(
+        200, json=repo_payload("encode", "httpx", "R_ok"), headers=limits()
+    )
+    async with httpx.AsyncClient() as http:
+        assert (
+            await sync_due_repositories(
+                sessionmaker=db_sessionmaker, engine=get_engine(), http=http
+            )
+            == 1
+        )
+    assert broken.call_count == 5
+    assert healthy.call_count == 1
+    assert sorted(await db_session.scalars(text("SELECT status FROM sync_runs"))) == [
+        "failed",
+        "succeeded",
+    ]
+
+
+async def test_scheduler_cancellation_propagates(
+    db_session: AsyncSession,
+    db_sessionmaker: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    user = await make_user(db_session, "octocat")
+    await make_repo(db_session, "a", "cancelled", "R_cancelled", user)
+    await db_session.commit()
+
+    async def cancelled(**kwargs: object) -> None:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr("app.scheduler.run_sync", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await sync_due_repositories(
+            sessionmaker=db_sessionmaker, engine=get_engine(), http=object()
+        )

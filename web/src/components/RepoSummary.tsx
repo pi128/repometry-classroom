@@ -26,14 +26,16 @@ function Fact({
   )
 }
 
-const date = (iso: string | null) =>
-  iso === null
-    ? null
-    : new Date(iso).toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-      })
+function date(iso: string | null): string | null {
+  if (iso === null) return null
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime())) return null
+  return parsed.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
+}
 
 export default function RepoSummary({ summary }: { summary: Summary }) {
   const count = (n: number | null) => (n === null ? null : formatCount(n))
@@ -91,13 +93,17 @@ export default function RepoSummary({ summary }: { summary: Summary }) {
         <Fact
           label="created"
           value={date(summary.github_created_at)}
-          missing="Creation date not reported"
+          missing={
+            summary.github_created_at === null
+              ? 'Creation date not reported'
+              : 'Creation date is invalid'
+          }
           dot="bg-cyan-500"
         />
         <Fact
           label="last push"
           value={date(summary.pushed_at)}
-          missing="No pushes recorded"
+          missing={summary.pushed_at === null ? 'No pushes recorded' : 'Last push date is invalid'}
           dot="bg-violet-500"
         />
       </ul>

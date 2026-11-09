@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from '../App'
-import { SIGNED_IN, mockApi, renderWithClient } from '../test/render'
+import { ACTIVITY, SIGNED_IN, mockApi, renderWithClient } from '../test/render'
 
 const signedIn = () => new Response(JSON.stringify(SIGNED_IN))
 
@@ -21,6 +21,31 @@ describe('activity panels', () => {
     expect(within(commits).getByText('12')).toBeInTheDocument()
     expect(within(commits).getByText('3')).toBeInTheDocument()
     expect(within(commits).getByRole('img', { name: /Most commits land on/ })).toBeInTheDocument()
+  })
+
+  it('keeps UTC buckets across seasonal and fractional local offsets', async () => {
+    vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-345)
+    const grid = Array.from({ length: 7 }, () => Array<number>(24).fill(0))
+    grid[0]![13] = 1
+    window.history.replaceState({}, '', '/?repo=1')
+    mockApi({
+      me: signedIn,
+      activity: () =>
+        new Response(
+          JSON.stringify({
+            ...ACTIVITY,
+            commits: { ...ACTIVITY.commits, total: 1, grid },
+          })
+        ),
+    })
+    renderWithClient(<App />)
+    const panel = await screen.findByRole('region', { name: 'Commit patterns' })
+    expect(within(panel).getByText('When commits happen (UTC)')).toBeInTheDocument()
+    expect(
+      within(panel).getByRole('img', { name: 'Most commits land on Mon around 1p UTC.' })
+    ).toBeInTheDocument()
+    expect(within(panel).getByTitle('Mon 1p UTC: 1 commit')).toBeInTheDocument()
+    vi.restoreAllMocks()
   })
 
   it('shows the issue lifecycle and how issues were closed', async () => {

@@ -43,6 +43,7 @@ class Page:
     has_next: bool
     #: True when the page cap stopped us while GitHub still had more.
     truncated: bool
+    next_url: str | None = None
 
 
 async def paginate(
@@ -89,6 +90,7 @@ async def paginate(
             not_modified=result.not_modified,
             has_next=next_url is not None,
             truncated=at_cap,
+            next_url=next_url,
         )
 
         if next_url is None or at_cap:

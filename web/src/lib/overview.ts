@@ -17,7 +17,8 @@ export function groupLanguages(
 
 export function formatCount(n: number | null): string {
   if (n === null) return 'n/a'
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+  // Promote values that would round to 1000k into the next unit.
+  if (n >= 999_950) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
   if (n >= 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`
   return String(n)
 }

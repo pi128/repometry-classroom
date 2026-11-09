@@ -17,7 +17,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
@@ -65,15 +65,13 @@ async def consume_pending_auth(
     if not state or not txn:
         return None
 
+    # PostgreSQL serializes competing deletes. Only the winning transaction
+    # receives the row; a SELECT followed by DELETE can accept the same state twice.
     row = await session.scalar(
-        select(OAuthState).where(OAuthState.state_hash == hash_secret(state))
+        delete(OAuthState).where(OAuthState.state_hash == hash_secret(state)).returning(OAuthState)
     )
     if row is None:
         return None
-
-    # Delete first, so a replay of the same state loses even if two callbacks
-    # arrive at once.
-    await session.execute(delete(OAuthState).where(OAuthState.id == row.id))
 
     if not secrets.compare_digest(row.txn_hash, hash_secret(txn)):
         return None

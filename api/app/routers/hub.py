@@ -1,27 +1,27 @@
 """Every repository the user can see, side by side, for one window.
 
-The management hub's data. It reads the recorded access (`visible_to`), as the
-repository list does, rather than asking GitHub about each repository: a hub
-of ten repositories would otherwise spend ten requests of the user's hourly
-budget to render. Every figure comes from the same queries as the repository
-page, so the two can never disagree.
+The management hub reuses the repository list's visibility checks. Fresh access
+costs no GitHub requests; expired decisions are revalidated sequentially once per
+fifteen-minute TTL before any aggregate history is returned.
 """
 
 from datetime import datetime
 from typing import Annotated
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import RequiredSession
 from app.db import get_session
+from app.github.deps import get_http
 from app.metrics.activity import commit_patterns, issue_lifecycle
 from app.metrics.bots import bot_logins
 from app.metrics.contributors import contributors_report
 from app.metrics.service import MetricResult, compute_all
 from app.metrics.window import Window, WindowError
-from app.services.repositories import visible_to
+from app.routers.repositories import visible_repositories
 
 router = APIRouter(prefix="/api", tags=["hub"])
 
@@ -78,6 +78,7 @@ def _figure(result: MetricResult) -> FigureOut:
 async def get_hub(
     user_session: RequiredSession,
     db: Annotated[AsyncSession, Depends(get_session)],
+    http: Annotated[httpx.AsyncClient, Depends(get_http)],
     since: datetime | None = None,
     until: datetime | None = None,
 ) -> HubOut:
@@ -89,14 +90,12 @@ async def get_hub(
     logins = bot_logins()
     rows: list[HubRepositoryOut] = []
     everyone: set[str] = set()
-    for repo in await visible_to(db, user_session.user):
+    for repo in await visible_repositories(db, user_session, http):
         results = {r.key: r for r in await compute_all(db, repo.id, window, logins)}
         commits = await commit_patterns(db, repo.id, window, logins)
         issues = await issue_lifecycle(db, repo.id, window, logins)
         people = await contributors_report(db, repo.id, window, logins)
-        # One person across repositories is one login; email-only people stay
-        # per repository, since their name is all we have to match on.
-        names = {p.login if not p.email_only else f"{repo.id}:{p.login}" for p in people.people}
+        names = {p.identity for p in people.people}
         everyone |= names
         rows.append(
             HubRepositoryOut(

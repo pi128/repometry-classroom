@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { refreshDashboard } from '../hooks/refresh'
 import { useState } from 'react'
 
 import { useHub } from '../hooks/useActivity'
@@ -12,6 +14,7 @@ import { formatDuration } from '../lib/time'
  * each repository's own page, so the two never disagree.
  */
 export default function HubOverview() {
+  const client = useQueryClient()
   const [days, setDays] = useState<number>(90)
   const { data, isError, error } = useHub(days)
 
@@ -39,6 +42,13 @@ export default function HubOverview() {
 
   return (
     <section aria-label="Across your repositories" className="space-y-4">
+      <button
+        type="button"
+        className="btn-glass px-4 py-2 text-sm"
+        onClick={() => void refreshDashboard(client)}
+      >
+        Refresh data
+      </button>
       <div className="enter flex flex-wrap items-end justify-between gap-3" style={stagger(1)}>
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Across your repositories</h2>

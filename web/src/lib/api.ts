@@ -77,6 +77,7 @@ export interface Repository {
   name: string
   default_branch: string
   last_synced_at: string | null
+  latest_sync?: SyncRun | null
 }
 
 export interface SyncRun {
@@ -116,9 +117,10 @@ async function json<T>(response: Response, what: string): Promise<T> {
   return (await response.json()) as T
 }
 
-export async function fetchRepositories(): Promise<Repository[]> {
+export async function fetchRepositories(signal?: AbortSignal): Promise<Repository[]> {
   const response = await fetch(`${API_BASE_URL}/api/repositories`, {
     credentials: 'include',
+    signal: signal ?? null,
   })
   return json<Repository[]>(response, 'Could not load repositories')
 }
@@ -148,9 +150,10 @@ export async function syncRepository(id: number): Promise<SyncRun> {
   return json<SyncRun>(response, 'Sync failed')
 }
 
-export async function fetchSyncRuns(id: number): Promise<SyncRun[]> {
+export async function fetchSyncRuns(id: number, signal?: AbortSignal): Promise<SyncRun[]> {
   const response = await fetch(`${API_BASE_URL}/api/repositories/${id}/syncs`, {
     credentials: 'include',
+    signal: signal ?? null,
   })
   return json<SyncRun[]>(response, 'Could not load sync history')
 }
@@ -211,12 +214,13 @@ export interface MetricsReport {
 export async function fetchMetrics(
   id: number,
   days: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  signal?: AbortSignal
 ): Promise<MetricsReport> {
   const since = new Date(now.getTime() - days * 86400_000).toISOString()
   const url = new URL(`/api/repositories/${id}/metrics`, API_BASE_URL)
   url.searchParams.set('since', since)
-  const response = await fetch(url.toString(), { credentials: 'include' })
+  const response = await fetch(url.toString(), { credentials: 'include', signal: signal ?? null })
   return json<MetricsReport>(response, 'Could not load metrics')
 }
 
@@ -269,6 +273,7 @@ export interface ActivityCounts {
 }
 
 export interface WindowPerson extends ActivityCounts {
+  id: string
   login: string
   avatar_url: string | null
   email_only: boolean
@@ -286,9 +291,10 @@ export interface ContributorsReport {
   window: { people: WindowPerson[]; bot_activity: ActivityCounts }
 }
 
-export async function fetchOverview(id: number): Promise<Overview> {
+export async function fetchOverview(id: number, signal?: AbortSignal): Promise<Overview> {
   const response = await fetch(`${API_BASE_URL}/api/repositories/${id}/overview`, {
     credentials: 'include',
+    signal: signal ?? null,
   })
   return json<Overview>(response, 'Could not load the repository summary')
 }
@@ -297,12 +303,13 @@ export async function fetchOverview(id: number): Promise<Overview> {
 export async function fetchContributors(
   id: number,
   days: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  signal?: AbortSignal
 ): Promise<ContributorsReport> {
   const since = new Date(now.getTime() - days * 86400_000).toISOString()
   const url = new URL(`/api/repositories/${id}/contributors`, API_BASE_URL)
   url.searchParams.set('since', since)
-  const response = await fetch(url.toString(), { credentials: 'include' })
+  const response = await fetch(url.toString(), { credentials: 'include', signal: signal ?? null })
   return json<ContributorsReport>(response, 'Could not load contributors')
 }
 
@@ -336,11 +343,12 @@ export interface ActivityReport {
 export async function fetchActivity(
   id: number,
   days: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  signal?: AbortSignal
 ): Promise<ActivityReport> {
   const url = new URL(`/api/repositories/${id}/activity`, API_BASE_URL)
   url.searchParams.set('since', new Date(now.getTime() - days * 86400_000).toISOString())
-  const response = await fetch(url.toString(), { credentials: 'include' })
+  const response = await fetch(url.toString(), { credentials: 'include', signal: signal ?? null })
   return json<ActivityReport>(response, 'Could not load activity')
 }
 
@@ -382,9 +390,13 @@ export interface HubReport {
   repositories: HubRepository[]
 }
 
-export async function fetchHub(days: number, now: Date = new Date()): Promise<HubReport> {
+export async function fetchHub(
+  days: number,
+  now: Date = new Date(),
+  signal?: AbortSignal
+): Promise<HubReport> {
   const url = new URL('/api/hub', API_BASE_URL)
   url.searchParams.set('since', new Date(now.getTime() - days * 86400_000).toISOString())
-  const response = await fetch(url.toString(), { credentials: 'include' })
+  const response = await fetch(url.toString(), { credentials: 'include', signal: signal ?? null })
   return json<HubReport>(response, 'Could not load the overview')
 }

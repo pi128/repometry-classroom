@@ -33,6 +33,7 @@ from app.auth.cookies import (
     set_txn_cookie,
 )
 from app.auth.github import GithubError, exchange_code, fetch_viewer
+from app.auth.pkce import challenge_for_verifier, verifier_for_transaction
 from app.auth.ratelimit import enforce_rate_limit
 from app.auth.sessions import create_session, end_session
 from app.auth.state import consume_pending_auth, create_pending_auth, purge_expired
@@ -93,6 +94,8 @@ async def login(
             "redirect_uri": settings.github_callback_url,
             "scope": SCOPES,
             "state": pending.state,
+            "code_challenge": challenge_for_verifier(verifier_for_transaction(pending.txn)),
+            "code_challenge_method": "S256",
             # We have nothing to offer someone without a GitHub account, so do not
             # send them through a sign-up flow that ends where it started.
             "allow_signup": "false",
@@ -149,7 +152,8 @@ async def callback(
         return response
 
     try:
-        token = await exchange_code(settings, code)
+        assert txn is not None  # consume_pending_auth requires the bound cookie
+        token = await exchange_code(settings, code, verifier=verifier_for_transaction(txn))
         viewer = await fetch_viewer(token.access_token)
     except GithubError as exc:
         # The message carries GitHub's own error text and no secret; the log

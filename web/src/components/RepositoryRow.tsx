@@ -29,16 +29,23 @@ export default function RepositoryRow({
 }) {
   const sync = useSyncRepository()
   const stale = isStale(repository.last_synced_at)
-  const run = sync.data
+  const run =
+    repository.latest_sync && (!sync.data || repository.latest_sync.id >= sync.data.id)
+      ? repository.latest_sync
+      : sync.data
   const tile = TILE_COLOURS[hash(repository.owner + repository.name) % TILE_COLOURS.length]
   const status =
     run?.status === 'failed'
       ? { text: 'Failed', cls: 'border-red-300 bg-red-50/70 text-red-600' }
-      : repository.last_synced_at === null
-        ? { text: 'Not synced', cls: 'border-orange-300 bg-orange-50/70 text-orange-600' }
-        : stale
-          ? { text: 'Needs sync', cls: 'border-amber-300 bg-amber-50/70 text-amber-700' }
-          : { text: 'Up to date', cls: 'border-emerald-300 bg-emerald-50/70 text-emerald-700' }
+      : run?.status === 'running'
+        ? { text: 'Syncing', cls: 'border-blue-300 bg-blue-50/70 text-blue-700' }
+        : (run?.stats.truncated?.length ?? 0) > 0
+          ? { text: 'Incomplete', cls: 'border-amber-300 bg-amber-50/70 text-amber-700' }
+          : repository.last_synced_at === null
+            ? { text: 'Not synced', cls: 'border-orange-300 bg-orange-50/70 text-orange-600' }
+            : stale
+              ? { text: 'Needs sync', cls: 'border-amber-300 bg-amber-50/70 text-amber-700' }
+              : { text: 'Up to date', cls: 'border-emerald-300 bg-emerald-50/70 text-emerald-700' }
 
   return (
     <li

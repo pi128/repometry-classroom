@@ -1,3 +1,7 @@
+import { isAccessDenied } from '../hooks/protectedData'
+import { useQueryClient } from '@tanstack/react-query'
+import { refreshDashboard } from '../hooks/refresh'
+import { useSyncHistory, useSyncRepository } from '../hooks/useRepositories'
 import { useState } from 'react'
 
 import { useOverview } from '../hooks/useOverview'
@@ -19,12 +23,50 @@ import RepoSummary from './RepoSummary'
 export default function RepositoryView({ repositoryId }: { repositoryId: number }) {
   const [days, setDays] = useState<number>(90)
   const overview = useOverview(repositoryId)
+  const client = useQueryClient()
+  const sync = useSyncRepository()
+  const history = useSyncHistory(repositoryId)
+  const saved = history.data?.[0]
+  const run = isAccessDenied(history.error)
+    ? undefined
+    : saved && (!sync.data || saved.id >= sync.data.id)
+      ? saved
+      : sync.data
 
   return (
     <div id="overview" className="scroll-mt-24 space-y-8">
       <a href="/" className="btn-glass px-4 py-1.5 text-sm">
         &larr; All repositories
       </a>
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="btn-glass px-4 py-2 text-sm"
+          onClick={() => void refreshDashboard(client)}
+        >
+          Refresh data
+        </button>
+        <button
+          type="button"
+          className="btn-accent px-4 py-2 text-sm"
+          disabled={sync.isPending}
+          onClick={() => sync.mutate(repositoryId)}
+        >
+          {sync.isPending ? 'Syncing…' : 'Sync now'}
+        </button>
+        <p className="w-full text-xs text-stone-500">
+          Refresh reads saved data. Sync now reads GitHub.
+        </p>
+        {sync.isError && <p role="alert">{sync.error.message}</p>}
+        {run?.status === 'failed' && <p role="alert">Last sync failed: {run.error}</p>}
+        {run?.status === 'succeeded' && (run.stats.truncated?.length ?? 0) > 0 && (
+          <p role="status" className="w-full text-sm text-amber-900">
+            Partial read: some history was not read because a limit was reached.
+          </p>
+        )}
+        {history.isError && <p role="alert">Could not load the latest sync status.</p>}
+      </div>
 
       {overview.isPending && (
         <p role="status" className="text-stone-600">

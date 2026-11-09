@@ -431,3 +431,34 @@ async def test_an_unexpected_error_still_closes_the_run(
     assert rows[0].status == "failed"
     assert "deadlock detected" in rows[0].error
     assert await db_session.scalar(text("SELECT last_synced_at FROM repositories")) is None
+
+
+@pytest.mark.parametrize("payload", [repo_payload(), {}, []])
+@respx.mock
+async def test_reused_repository_name_fails_before_downstream_ingestion(
+    db_session: AsyncSession,
+    payload: object,
+) -> None:
+    from app.github.errors import GithubError
+
+    repository = Repository(github_node_id="R_original", owner="encode", name="httpx")
+    db_session.add(repository)
+    await db_session.flush()
+    respx.get("https://api.github.com/repos/encode/httpx").respond(
+        200, json=payload, headers={"etag": '"replacement"'}
+    )
+    async with httpx.AsyncClient() as http:
+        with pytest.raises(GithubError, match="identity"):
+            await run_sync(
+                session=db_session,
+                engine=get_engine(),
+                http=http,
+                token=TOKEN,
+                budget=RateLimitBudget(floor=500),
+                repository=repository,
+                trigger="manual",
+            )
+    assert await db_session.scalar(text("SELECT count(*) FROM repositories")) == 1
+    assert await db_session.scalar(text("SELECT status FROM sync_runs")) == "failed"
+    assert len(respx.calls) == 1
+    assert await db_session.scalar(text("SELECT count(*) FROM etag_cache")) == 0

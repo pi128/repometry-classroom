@@ -15,11 +15,11 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.auth.revocation import NoUsableTokenError, resolve_token
+from app.auth.revocation import NoUsableTokenError, resolve_token, revoke_local_access
 from app.config import Settings, get_settings
 from app.github.budget import REST
 from app.github.deps import get_budget_registry
-from app.github.errors import GithubError
+from app.github.errors import GithubError, TokenRevokedError
 from app.models import Repository, User
 from app.services.sync import SyncSkippedError, run_sync
 
@@ -97,11 +97,21 @@ async def sync_due_repositories(
                 ran += 1
             except SyncSkippedError:
                 continue
+            except TokenRevokedError:
+                await revoke_local_access(session, user, reason="github_401")
             except GithubError as exc:
                 log.warning(
                     "scheduled_sync_failed",
                     repository=f"{fresh.owner}/{fresh.name}",
                     error=str(exc),
+                )
+            except Exception:
+                # Cancellation inherits BaseException and must reach the scheduler.
+                # Keep the label from the detached row: rollback may expire fresh.
+                await session.rollback()
+                log.exception(
+                    "scheduled_sync_crashed",
+                    repository=f"{repository.owner}/{repository.name}",
                 )
 
     return ran

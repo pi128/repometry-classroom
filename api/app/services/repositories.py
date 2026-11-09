@@ -1,5 +1,6 @@
 """Adding repositories and checking who may see them."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -9,8 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.github.errors import ResourceNotFoundError
-from app.github.rest import RestFetcher
+from app.github.errors import GithubError, ResourceNotFoundError
+from app.github.rest import FetchResult, RestFetcher
 from app.models import Repository, RepositoryAccess, User
 
 log = structlog.get_logger(__name__)
@@ -23,6 +24,34 @@ ACCESS_TTL = timedelta(minutes=15)
 
 class RepositoryIsPrivateError(RuntimeError):
     """v1 syncs public repositories only. See ADR 0003 for why."""
+
+
+class RepositoryIdentityChangedError(GithubError):
+    """The stored owner/name now resolves to another repository."""
+
+
+async def fetch_verified_metadata(
+    session: AsyncSession,
+    fetcher: RestFetcher,
+    repository: Repository,
+    *,
+    interactive: bool = False,
+) -> FetchResult:
+    # The fetcher remembers ETags before callers inspect the response body.
+    # Roll back that cache write if the body belongs to a replacement node,
+    # otherwise a later 304 could make that untrusted identity look verified.
+    async with session.begin_nested():
+        result = await fetcher.get(
+            f"/repos/{repository.owner}/{repository.name}", interactive=interactive
+        )
+        if not result.not_modified and (
+            not isinstance(result.payload, dict)
+            or result.payload.get("node_id") != repository.github_node_id
+        ):
+            raise RepositoryIdentityChangedError(
+                "GitHub repository identity changed at the stored owner/name"
+            )
+        return result
 
 
 @dataclass(frozen=True)
@@ -177,9 +206,9 @@ async def check_access(
         return cached.has_access
 
     try:
-        result = await fetcher.get(f"/repos/{repository.owner}/{repository.name}", interactive=True)
+        result = await fetch_verified_metadata(session, fetcher, repository, interactive=True)
         allowed = True
-    except ResourceNotFoundError:
+    except ResourceNotFoundError, RepositoryIdentityChangedError:
         # 404 is GitHub's answer for both "gone" and "not yours". Either way this
         # token may not read it.
         allowed = False
@@ -188,9 +217,10 @@ async def check_access(
     # The fetch shares the repository's ETag store with the sync. Discarding a
     # 200 here would leave the next sync a 304 and the page the stale facts.
     if result is not None and not result.not_modified and isinstance(result.payload, dict):
-        await upsert_repository(
-            session, parse_facts(result.payload), added_by=repository.added_by_user_id
-        )
+        facts = parse_facts(result.payload)
+        allowed = facts.node_id == repository.github_node_id
+        if allowed:
+            await upsert_repository(session, facts, added_by=repository.added_by_user_id)
 
     await record_access(session, user_id=user.id, repository_id=repository.id, has_access=allowed)
     if not allowed:
@@ -202,18 +232,31 @@ async def check_access(
     return allowed
 
 
-async def visible_to(session: AsyncSession, user: User) -> list[Repository]:
-    """Repositories this user has added and may still see."""
-    result = await session.scalars(
-        select(Repository)
-        .join(
-            RepositoryAccess,
-            RepositoryAccess.repository_id == Repository.id,
-        )
-        .where(
-            RepositoryAccess.user_id == user.id,
-            RepositoryAccess.has_access.is_(True),
-        )
+async def visible_to(
+    session: AsyncSession, user: User, *, fetcher_for: Callable[[Repository], RestFetcher]
+) -> list[Repository]:
+    """Revalidate expired decisions sequentially; fresh views spend no GitHub budget.
+
+    Include previously denied rows so repositories can reappear once visible.
+    Errors propagate before callers produce a response: expired positives never
+    authorize serving aggregate history when GitHub cannot verify visibility.
+    """
+    result = await session.execute(
+        select(Repository, RepositoryAccess)
+        .join(RepositoryAccess, RepositoryAccess.repository_id == Repository.id)
+        .where(RepositoryAccess.user_id == user.id)
         .order_by(Repository.owner, Repository.name)
+        .execution_options(populate_existing=True)
     )
-    return list(result)
+    now = datetime.now(UTC)
+    visible = []
+    for repository, access in result:
+        if now - access.verified_at < ACCESS_TTL:
+            allowed = access.has_access
+        else:
+            allowed = await check_access(
+                session, fetcher_for(repository), user=user, repository=repository, now=now
+            )
+        if allowed:
+            visible.append(repository)
+    return visible

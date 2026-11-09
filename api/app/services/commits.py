@@ -46,6 +46,8 @@ class CommitStats:
     truncated: list[str] = field(default_factory=list)
     newest_committed_at: datetime | None = None
 
+    continuation: str | None = None
+
     def as_json(self) -> dict[str, Any]:
         return {
             "pages": self.pages,
@@ -65,6 +67,7 @@ async def sync_commits(
     *,
     since: datetime | None,
     max_pages: int,
+    continuation: str | None = None,
 ) -> CommitStats:
     stats = CommitStats()
     params: dict[str, Any] = {"sha": repository.default_branch, "per_page": PER_PAGE}
@@ -73,8 +76,9 @@ async def sync_commits(
 
     async for page in paginate(
         fetcher,
-        f"/repos/{repository.owner}/{repository.name}/commits",
-        params=params,
+        continuation or f"/repos/{repository.owner}/{repository.name}/commits",
+        params=None if continuation else params,
+        conditional=continuation is None and since is not None,
         max_pages=max_pages,
     ):
         stats.pages += 1
@@ -84,6 +88,7 @@ async def sync_commits(
             continue
         if page.truncated:
             stats.truncated.append(f"commits page cap of {max_pages} reached")
+            stats.continuation = page.next_url
 
         items = [c for c in page.items if isinstance(c, dict)]
         if not items:

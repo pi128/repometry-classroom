@@ -121,7 +121,7 @@ Requirements:
    must not hide the summary or the metrics.
 6. Changing the 30/90/180-day buttons re-fetches contributors.
 7. React keys: **don't key rows on the name alone** — several people can be shown as
-   "Unknown author". Use `email_only` + name for the window table and `position` for all time.
+   "Unknown author". Use the opaque `id` for the window table and `position` for all time.
 
 **Acceptance tests** (write them in `web/src/components/ContributorsPanel.test.tsx`;
 open the page with `window.history.replaceState({}, '', '/?repo=1')` and `renderWithClient(<App />)`,
@@ -228,3 +228,12 @@ Each is a small, self-contained pull request with a test. Good for a first contr
 | E4 | Language share divides by zero if every language has 0 bytes; guard it | `api/app/routers/overview.py` |
 | E5 | The fixture recorder doesn't check HTTP errors; call `raise_for_status()` | `api/scripts/record_fixture.py` |
 | E6 | Chart warnings ("width(0) and height(0)") clutter test output; stub the chart container in test setup | `web/src/test/setup.ts` |
+
+Dashboard queries refresh saved database data every 30 seconds while visible, and on focus/reconnect. Refresh data manually reloads saved data; Sync now explicitly reads GitHub. Sync settlement and repository addition invalidate all dashboard query families. Requests abort when their query is abandoned.
+Repository listing includes additive `latest_sync` run data, so partial, failed, and running sync status survives navigation and reload. A successful complete run supersedes earlier warnings. Reads use persisted runs without GitHub calls.
+Contributor rows expose an opaque keyed identity `id` for React keys and hub deduplication. Same display names remain distinct; account identities span email changes. Anonymous identities use normalized emails internally and a domain-separated HMAC externally, keyed by the existing encryption secret. Rotating that secret changes opaque IDs but not counts. Never key rows by display name or publish plain email hashes.
+Commit heatmaps display UTC weekday/hour buckets, including accessible summaries and tooltips. Aggregated buckets do not contain dates needed for accurate historical local-time conversion across daylight saving transitions.
+
+Repository detail loads persisted sync history independently and shows partial/failed outcomes after reload as well as after manual sync. Sync settlement refreshes that history alongside metric data.
+
+Protected dashboard query hooks suppress cached payloads after authentication/visibility denial (401/403/404), including prior-window placeholders. Transient server failures may retain saved data alongside an error. Sync-history denial also suppresses mutation-state fallback on detail.

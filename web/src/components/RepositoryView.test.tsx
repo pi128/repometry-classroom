@@ -1,8 +1,9 @@
+import userEvent from '@testing-library/user-event'
 import { screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from '../App'
-import { OVERVIEW, SIGNED_IN, mockApi, renderWithClient } from '../test/render'
+import { OVERVIEW, SIGNED_IN, SYNC_RUN, mockApi, renderWithClient } from '../test/render'
 
 const signedIn = () => new Response(JSON.stringify(SIGNED_IN))
 
@@ -99,5 +100,35 @@ describe('independent sections', () => {
     renderWithClient(<App />)
     expect(await screen.findByRole('alert')).toHaveTextContent(/summary/i)
     expect(await screen.findAllByRole('article')).toHaveLength(7)
+  })
+})
+
+describe('detail sync completeness', () => {
+  it('warns immediately after a truncated manual sync', async () => {
+    open()
+    mockApi({
+      me: signedIn,
+      sync: () => new Response(JSON.stringify({ ...SYNC_RUN, stats: { truncated: ['page cap'] } })),
+    })
+    renderWithClient(<App />)
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sync now' }))
+    expect(await screen.findByText(/Partial read:/)).toBeInTheDocument()
+  })
+
+  it.each(['partial', 'failed'])('restores %s latest sync on detail reload', async (status) => {
+    open()
+    const run = {
+      ...SYNC_RUN,
+      status: status === 'failed' ? 'failed' : 'succeeded',
+      error: 'Saved failure',
+      stats: { truncated: status === 'partial' ? ['page cap'] : [] },
+    }
+    mockApi({ me: signedIn, syncRuns: () => new Response(JSON.stringify([run])) })
+    renderWithClient(<App />)
+    expect(
+      await screen.findByText(
+        status === 'failed' ? /Last sync failed: Saved failure/ : /Partial read:/
+      )
+    ).toBeInTheDocument()
   })
 })

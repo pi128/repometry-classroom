@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Any
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +47,8 @@ class PullRequestStats:
     #: The newest updatedAt actually written. Becomes the next watermark, and
     #: only when the run as a whole succeeds.
     newest_updated_at: datetime | None = None
+
+    continuation: str | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -289,7 +291,8 @@ async def _write_review_requests(
         pull_request_id = pr_ids.get(pr.node_id)
         if pull_request_id is None:
             continue
-        for removal in pr.removals:
+        claimed: set[int] = set()
+        for removal in sorted(pr.removals, key=lambda event: (event["createdAt"], event["id"])):
             reviewer = parse_actor(removal.get("requestedReviewer"))
             removed_at = _required_moment(removal["createdAt"])
             target = await session.scalar(
@@ -298,13 +301,18 @@ async def _write_review_requests(
                     ReviewRequest.pull_request_id == pull_request_id,
                     ReviewRequest.reviewer_id
                     == (actor_ids.get(reviewer.node_id) if reviewer else None),
-                    ReviewRequest.removed_at.is_(None),
+                    or_(
+                        ReviewRequest.removed_at.is_(None),
+                        ReviewRequest.removed_at == removed_at,
+                    ),
+                    ReviewRequest.id.not_in(claimed),
                     ReviewRequest.requested_at <= removed_at,
                 )
-                .order_by(ReviewRequest.requested_at.desc())
+                .order_by(ReviewRequest.requested_at.desc(), ReviewRequest.github_node_id.desc())
                 .limit(1)
             )
             if target is not None:
+                claimed.add(target)
                 await session.execute(
                     update(ReviewRequest)
                     .where(ReviewRequest.id == target)
@@ -321,6 +329,7 @@ async def sync_pull_requests(
     *,
     since: datetime | None,
     max_pages: int,
+    continuation: str | None = None,
 ) -> PullRequestStats:
     """Read pull requests newer than `since`, newest first, and stop.
 
@@ -328,7 +337,7 @@ async def sync_pull_requests(
     function simply trusts it.
     """
     stats = PullRequestStats()
-    cursor: str | None = None
+    cursor: str | None = continuation
     newest: datetime | None = None
 
     while stats.pages < max_pages:
@@ -383,9 +392,9 @@ async def sync_pull_requests(
         if stats.stopped_early or not connection["pageInfo"]["hasNextPage"]:
             break
         cursor = connection["pageInfo"]["endCursor"]
-
-    if stats.pages >= max_pages and not stats.stopped_early:
-        stats.truncated.append(f"page cap of {max_pages} reached")
+        if stats.pages >= max_pages:
+            stats.continuation = cursor
+            stats.truncated.append(f"page cap of {max_pages} reached")
 
     stats.newest_updated_at = newest
     return stats

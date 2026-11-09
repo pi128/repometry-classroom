@@ -14,6 +14,7 @@ last time" is a query rather than a guess, and a failure is a row with an error
 in it rather than a log line somebody has to still have.
 """
 
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -27,11 +28,11 @@ from app.github.cache import EtagStore
 from app.github.errors import GithubError, RateLimitExceededError
 from app.github.graphql import GraphqlClient
 from app.github.rest import RestFetcher
-from app.models import Repository, SyncCursor
+from app.models import Repository, SyncCursor, SyncRun
 from app.services.commits import sync_commits
 from app.services.issues import sync_issues
 from app.services.pull_requests import sync_pull_requests
-from app.services.repositories import parse_facts, upsert_repository
+from app.services.repositories import fetch_verified_metadata, parse_facts, upsert_repository
 from app.services.snapshot import sync_contributors, sync_languages
 from app.services.sync_runs import finish_run, repository_lock, start_run
 
@@ -55,6 +56,7 @@ class SyncStats:
     not_modified: int = 0
     resources: dict[str, Any] = field(default_factory=dict)
     truncated: list[str] = field(default_factory=list)
+    continuations: dict[str, Any] = field(default_factory=dict)
 
     @property
     def cache_hit_rate(self) -> float:
@@ -67,6 +69,7 @@ class SyncStats:
             "cache_hit_rate": round(self.cache_hit_rate, 3),
             "resources": self.resources,
             "truncated": self.truncated,
+            "continuations": self.continuations,
         }
 
 
@@ -86,7 +89,7 @@ async def sync_repository_metadata(
     requests are read from the default branch this reports, so syncing them
     against a stale branch name would quietly read the wrong history.
     """
-    result = await fetcher.get(f"/repos/{repository.owner}/{repository.name}")
+    result = await fetch_verified_metadata(session, fetcher, repository)
     stats.requests += 1
 
     if result.not_modified:
@@ -94,9 +97,10 @@ async def sync_repository_metadata(
         stats.resources["repository"] = {"changed": False}
         return
 
-    await upsert_repository(
-        session, parse_facts(result.payload), added_by=repository.added_by_user_id
-    )
+    facts = parse_facts(result.payload)
+    if facts.node_id != repository.github_node_id:
+        raise GithubError("GitHub repository identity changed at the stored owner/name")
+    await upsert_repository(session, facts, added_by=repository.added_by_user_id)
     stats.resources["repository"] = {"changed": True}
 
 
@@ -150,6 +154,13 @@ async def run_sync(
             )
             raise SyncSkippedError(f"a sync of {repository.owner}/{repository.name} is running")
 
+        previous = await session.scalar(
+            select(SyncRun.stats_json)
+            .where(SyncRun.repository_id == repository.id, SyncRun.status != "running")
+            .order_by(SyncRun.id.desc())
+            .limit(1)
+        )
+        progress = dict((previous or {}).get("continuations", {}))
         run = await start_run(session, repository_id=repository.id, trigger=trigger)
         await session.commit()
 
@@ -159,7 +170,7 @@ async def run_sync(
             budget=budget,
             store=EtagStore(session, repository.id),
         )
-        stats = SyncStats()
+        stats = SyncStats(continuations=deepcopy(progress))
 
         gql = GraphqlClient(http=http, token=token, budget=budget)
 
@@ -180,47 +191,79 @@ async def run_sync(
             stats.not_modified += contributors.not_modified
             stats.truncated.extend(contributors.truncated)
 
-            since = await read_cursor(session, repository.id, "pull_requests")
+            async def frontier(resource: str) -> tuple[datetime | None, str | None]:
+                pending = stats.continuations.get(resource)
+                if pending:
+                    return (
+                        datetime.fromisoformat(pending["since"]) if pending["since"] else None,
+                        pending["next"],
+                    )
+                return await read_cursor(session, repository.id, resource), None
+
+            async def checkpoint(
+                resource: str,
+                since: datetime | None,
+                next_page: str | None,
+                newest: datetime | None,
+            ) -> None:
+                pending = stats.continuations.get(resource, {})
+                high = datetime.fromisoformat(pending["high"]) if pending.get("high") else None
+                high = max(high, newest) if high and newest else high or newest
+                if next_page:
+                    stats.continuations[resource] = {
+                        "next": next_page,
+                        "since": since.isoformat() if since else None,
+                        "high": high.isoformat() if high else None,
+                    }
+                else:
+                    stats.continuations.pop(resource, None)
+                    if high is not None:
+                        await touch_cursor(session, repository.id, resource, high)
+
+            since, continuation = await frontier("pull_requests")
             pull_requests = await sync_pull_requests(
-                session, gql, repository, since=since, max_pages=max_pages
+                session,
+                gql,
+                repository,
+                since=since,
+                max_pages=max_pages,
+                continuation=continuation,
             )
             stats.resources["pull_requests"] = pull_requests.as_json()
             stats.truncated.extend(pull_requests.truncated)
-            if pull_requests.newest_updated_at is not None:
-                await touch_cursor(
-                    session,
-                    repository.id,
-                    "pull_requests",
-                    pull_requests.newest_updated_at,
-                )
+            await checkpoint(
+                "pull_requests", since, pull_requests.continuation, pull_requests.newest_updated_at
+            )
 
+            since, continuation = await frontier("issues")
             issues = await sync_issues(
                 session,
                 fetcher,
                 repository,
-                since=await read_cursor(session, repository.id, "issues"),
+                since=since,
+                continuation=continuation,
                 max_pages=max_pages,
             )
             stats.resources["issues"] = issues.as_json()
             stats.requests += issues.requests
             stats.not_modified += issues.not_modified
             stats.truncated.extend(issues.truncated)
-            if issues.newest_updated_at is not None:
-                await touch_cursor(session, repository.id, "issues", issues.newest_updated_at)
+            await checkpoint("issues", since, issues.continuation, issues.newest_updated_at)
 
+            since, continuation = await frontier("commits")
             commits = await sync_commits(
                 session,
                 fetcher,
                 repository,
-                since=await read_cursor(session, repository.id, "commits"),
+                since=since,
+                continuation=continuation,
                 max_pages=max_pages,
             )
             stats.resources["commits"] = commits.as_json()
             stats.requests += commits.requests
             stats.not_modified += commits.not_modified
             stats.truncated.extend(commits.truncated)
-            if commits.newest_committed_at is not None:
-                await touch_cursor(session, repository.id, "commits", commits.newest_committed_at)
+            await checkpoint("commits", since, commits.continuation, commits.newest_committed_at)
         except (GithubError, RateLimitExceededError) as exc:
             # The cursor is deliberately not advanced. A failed run that moved
             # the watermark would skip everything between the last success and
@@ -240,6 +283,7 @@ async def run_sync(
             # after a database error, so roll it back before recording.
             label = f"{repository.owner}/{repository.name}"
             await session.rollback()
+            stats.continuations = progress
             # Rollback expires every loaded row; reload the run explicitly, since
             # an implicit lazy load is not allowed under asyncio.
             await session.refresh(run)

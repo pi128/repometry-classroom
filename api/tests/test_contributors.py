@@ -157,3 +157,16 @@ async def test_an_email_shaped_anonymous_name_is_never_listed_all_time(
         ("Ann", True),
         (None, True),
     ]
+
+
+async def test_same_name_people_keep_distinct_stable_private_identities(
+    db_session: AsyncSession,
+) -> None:
+    b = Builder(db_session)
+    repo = await b.repo()
+    await b.commit(repo, T0 + H, email="one@example.test", name="Sam")
+    await b.commit(repo, T0 + 2 * H, email="two@example.test", name="Sam")
+    first = await contributors_report(db_session, repo.id, WINDOW, LOGINS)
+    second = await contributors_report(db_session, repo.id, WINDOW, LOGINS)
+    assert len({p.identity for p in first.people}) == 2
+    assert [p.identity for p in first.people] == [p.identity for p in second.people]

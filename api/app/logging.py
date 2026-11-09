@@ -19,6 +19,7 @@ import re
 import sys
 from collections.abc import MutableMapping
 from typing import Any, TextIO
+from urllib.parse import unquote_plus
 
 import structlog
 
@@ -27,6 +28,9 @@ REDACTED = "***REDACTED***"
 # Key names whose values are replaced regardless of content.
 SENSITIVE_KEYS = frozenset(
     {
+        "code",
+        "state",
+        "code_verifier",
         "access_token",
         "authorization",
         "client_secret",
@@ -55,7 +59,18 @@ _PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 
+_QUERY_PARAMETER = re.compile(r"([?&])([^=&#\s]+)=([^&#\s\"']*)")
+
+
+def _scrub_query_parameter(match: re.Match[str]) -> str:
+    key = unquote_plus(match[2]).lower()
+    if key in SENSITIVE_KEYS:
+        return f"{match[1]}{match[2]}={REDACTED}"
+    return match[0]
+
+
 def _scrub_text(value: str) -> str:
+    value = _QUERY_PARAMETER.sub(_scrub_query_parameter, value)
     for pattern in _PATTERNS:
         if pattern.pattern.endswith("(?=@)"):
             value = pattern.sub(rf"\1:{REDACTED}", value)

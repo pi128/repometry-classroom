@@ -38,6 +38,14 @@ dev = [
 # try to build it — that also keeps `uv sync --no-build` usable as a wheels-only
 # audit of our third-party dependency tree.
 package = false
+# Security floors for transitive runtime and developer dependencies. Keep these
+# when regenerating the lockfile; see docs/security/python-dependencies.md.
+constraint-dependencies = [
+    "certifi>=2026.10.19",
+    "mako>=1.4.2",
+    "filelock>=4.2.1",
+    "virtualenv>=21.14.9",
+]
 
 [tool.ruff]
 line-length = 100

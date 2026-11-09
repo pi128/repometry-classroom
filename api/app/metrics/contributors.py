@@ -14,6 +14,8 @@ unlinked one is grouped by lower-cased email and shown by the commit's author
 name. The email itself is never returned.
 """
 
+import hashlib
+import hmac
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,6 +24,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.config import get_settings
 from app.metrics.bots import BOT_EMAIL_LIKE, is_human
 from app.metrics.window import Window
 from app.models import (
@@ -74,6 +77,7 @@ class Activity:
 
 @dataclass(frozen=True)
 class WindowPerson:
+    identity: str
     login: str
     avatar_url: str | None
     email_only: bool
@@ -233,17 +237,30 @@ async def _window(
 
     people = []
     for key, kinds in counts.items():
+        # Keyed digest prevents a dictionary of guessed emails recovering identities.
+        # Domain separation keeps this use distinct from token encryption.
+        secret = get_settings().token_encryption_key
+        if secret is None:
+            raise RuntimeError("Contributor identity requires the configured encryption key")
+        identity = hmac.new(
+            secret.encode(), f"contributor:v1:{key[0]}:{key[1]}".encode(), hashlib.sha256
+        ).hexdigest()
         activity = Activity(**kinds)
         if key[0] == "actor":
             a = actors[key[1]]
             people.append(
                 WindowPerson(
-                    login=a.login, avatar_url=a.avatar_url, email_only=False, activity=activity
+                    identity=identity,
+                    login=a.login,
+                    avatar_url=a.avatar_url,
+                    email_only=False,
+                    activity=activity,
                 )
             )
         else:
             people.append(
                 WindowPerson(
+                    identity=identity,
                     login=names.get(key, "Unknown author"),
                     avatar_url=None,
                     email_only=True,

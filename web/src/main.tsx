@@ -8,9 +8,6 @@ import './index.css'
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // The dashboard reads from our database, not from GitHub, so refetching on
-      // every window focus buys nothing and hides how stale the data really is.
-      refetchOnWindowFocus: false,
       retry: 1,
     },
   },

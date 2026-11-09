@@ -17,9 +17,12 @@ in again picks up exactly where they left off.
 """
 
 import structlog
+from fastapi import HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.cookies import clear_session_cookie
 from app.auth.sessions import end_all_sessions_for_user
+from app.config import get_settings
 from app.models import User
 
 log = structlog.get_logger(__name__)
@@ -44,6 +47,7 @@ async def resolve_token(session: AsyncSession, user: User) -> str:
     from app.crypto import TokenDecryptionError, decrypt_token
 
     if user.access_token_encrypted is None:
+        await revoke_local_access(session, user, reason="missing_token")
         raise NoUsableTokenError("no stored token for this user")
 
     try:
@@ -55,3 +59,14 @@ async def resolve_token(session: AsyncSession, user: User) -> str:
 
 class NoUsableTokenError(RuntimeError):
     """There is no token we can act with. The caller must sign the user out."""
+
+
+def signed_out() -> HTTPException:
+    """401 with an expired cookie attached to the exception response itself."""
+    response = Response()
+    clear_session_cookie(response, get_settings())
+    return HTTPException(
+        status_code=401,
+        detail="Your GitHub authorization was withdrawn. Please sign in again.",
+        headers={"set-cookie": response.headers["set-cookie"]},
+    )

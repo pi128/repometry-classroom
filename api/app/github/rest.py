@@ -119,12 +119,22 @@ class RestFetcher:
             # "replace the query string", which silently strips the `page=2` out
             # of a Link URL -- turning pagination into a loop that re-reads page
             # one until the page cap stops it.
-            response = await self._http.get(
-                url,
-                params=dict(params) if params else None,
-                headers=self._headers(etag),
-                timeout=TIMEOUT,
-            )
+            try:
+                response = await self._http.get(
+                    url,
+                    params=dict(params) if params else None,
+                    headers=self._headers(etag),
+                    timeout=TIMEOUT,
+                )
+            except httpx.TransportError as exc:
+                if self._policy.gives_up_after(attempt):
+                    raise RetriesExhaustedError(
+                        f"GET {url} transport failed after {attempt} attempts",
+                        attempts=attempt,
+                        last_status=None,
+                    ) from exc
+                await self._sleep(self._policy.delay_for(attempt, rng=self._rng))
+                continue
             # Record what this response says about the budget before deciding
             # anything else -- including on a 304 and on an error, both of which
             # carry the full header set.
