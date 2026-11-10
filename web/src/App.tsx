@@ -93,6 +93,7 @@ function Shell() {
                 <div className="space-y-6">
                   <AddRepository />
                   <p className="px-2 text-xs leading-relaxed text-stone-600">
+                    Repositories sync on their own: right after you add one, then every hour.
                     Syncing reads pull requests, reviews, issues, and commits into this
                     application&rsquo;s own database. Open a repository&rsquo;s metrics to see what
                     they say.

@@ -4,8 +4,20 @@ import { addRepository, fetchRepositories, fetchSuggestions, syncRepository } fr
 
 export const REPOSITORIES_KEY = ['repositories'] as const
 
+// Syncing happens on the server (on add, then hourly), so the list refreshes
+// itself: quickly while a repository is still waiting for its first sync, and
+// once a minute otherwise so a scheduled sync shows up without a reload.
+export const FIRST_SYNC_POLL_MS = 5_000
+export const IDLE_POLL_MS = 60_000
+
 export function useRepositories() {
-  return useQuery({ queryKey: REPOSITORIES_KEY, queryFn: fetchRepositories, retry: false })
+  return useQuery({
+    queryKey: REPOSITORIES_KEY,
+    queryFn: fetchRepositories,
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.some((r) => r.last_synced_at === null) ? FIRST_SYNC_POLL_MS : IDLE_POLL_MS,
+  })
 }
 
 export function useSuggestions(enabled: boolean) {
