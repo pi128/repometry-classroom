@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 
 import { fetchActivity, fetchHub } from '../lib/api'
+import { REPOSITORY_DATA_FRESH_MS } from './usePrefetchRepository'
 
 export function useActivity(id: number, days: number) {
   return useQuery({
@@ -8,6 +9,7 @@ export function useActivity(id: number, days: number) {
     queryFn: () => fetchActivity(id, days),
     placeholderData: keepPreviousData,
     retry: false,
+    staleTime: REPOSITORY_DATA_FRESH_MS,
   })
 }
 
@@ -17,5 +19,6 @@ export function useHub(days: number) {
     queryFn: () => fetchHub(days),
     placeholderData: keepPreviousData,
     retry: false,
+    staleTime: REPOSITORY_DATA_FRESH_MS,
   })
 }

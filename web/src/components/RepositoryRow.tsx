@@ -2,6 +2,7 @@ import { useSyncRepository } from '../hooks/useRepositories'
 import type { Repository } from '../lib/api'
 import { stagger } from '../lib/motion'
 import { isStale, timeAgo } from '../lib/time'
+import { usePrefetchRepository } from '../hooks/usePrefetchRepository'
 
 /**
  * One repository, with when it was last read and a way to read it again.
@@ -28,6 +29,7 @@ export default function RepositoryRow({
   index?: number
 }) {
   const sync = useSyncRepository()
+  const prefetch = usePrefetchRepository()
   const stale = isStale(repository.last_synced_at)
   const run = sync.data
   const tile = TILE_COLOURS[hash(repository.owner + repository.name) % TILE_COLOURS.length]
@@ -87,7 +89,12 @@ export default function RepositoryRow({
       </div>
 
       <div className="flex gap-2 self-start sm:self-auto">
-        <a href={`?repo=${repository.id}`} className="btn-accent px-4 py-2 text-sm">
+        <a
+          href={`?repo=${repository.id}`}
+          onPointerEnter={() => prefetch(repository.id)}
+          onFocus={() => prefetch(repository.id)}
+          className="btn-accent px-4 py-2 text-sm"
+        >
           View metrics
         </a>
         <button

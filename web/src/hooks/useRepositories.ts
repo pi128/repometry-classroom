@@ -43,7 +43,8 @@ export function useSyncRepository() {
     mutationFn: (id: number) => syncRepository(id),
     // Refetch rather than patching the cache: a sync changes last_synced_at on
     // the server, and guessing at the new value here would show a timestamp the
-    // database does not have.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: REPOSITORIES_KEY }),
+    // database does not have. Everything else a sync can change (the hub, the
+    // repository's own page) is refetched too, since those are cached as fresh.
+    onSettled: () => queryClient.invalidateQueries(),
   })
 }

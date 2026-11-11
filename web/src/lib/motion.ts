@@ -35,3 +35,20 @@ export function useCountUp(target: number, durationMs = 900): number {
 export function stagger(i: number): CSSProperties {
   return { '--i': i } as CSSProperties
 }
+
+/**
+ * False for the first painted frame, then true. Lets a page paint its top half
+ * first and build the sections below the fold a frame later, so opening a page
+ * is two short frames instead of one long one that drops the animation.
+ */
+export function useAfterFirstPaint(): boolean {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    // Passive effects run after the browser paints; a zero timer then lands in
+    // the next task. Not requestAnimationFrame: it never fires in a background
+    // tab or under jsdom, which would leave these sections missing for good.
+    const id = setTimeout(() => setReady(true), 0)
+    return () => clearTimeout(id)
+  }, [])
+  return ready
+}
