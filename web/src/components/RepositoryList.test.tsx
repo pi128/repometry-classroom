@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from '../App'
-import { REPOSITORY, SIGNED_IN, SYNC_RUN, mockApi, renderWithClient } from '../test/render'
+import { REPOSITORY, SIGNED_IN, mockApi, renderWithClient } from '../test/render'
 
 const signedIn = () => new Response(JSON.stringify(SIGNED_IN))
 
@@ -24,7 +24,7 @@ describe('repository list', () => {
 
     expect(await screen.findByText('pydantic/pydantic')).toBeInTheDocument()
     expect(screen.getByText(/never synced/i)).toBeInTheDocument()
-    expect(screen.getByText(/no data has been read yet/i)).toBeInTheDocument()
+    expect(screen.getByText(/its first sync is running/i)).toBeInTheDocument()
   })
 
   it('shows how long ago a repository was read', async () => {
@@ -37,56 +37,12 @@ describe('repository list', () => {
     expect(await screen.findByText(/1 hour ago/i)).toBeInTheDocument()
   })
 
-  it('syncs on demand', async () => {
-    const user = userEvent.setup()
-    const { calls } = mockApi({
-      me: signedIn,
-      repositories: new Response(JSON.stringify([REPOSITORY])),
-    })
+  it('has no sync button, because syncing is automatic', async () => {
+    mockApi({ me: signedIn, repositories: new Response(JSON.stringify([REPOSITORY])) })
     renderWithClient(<App />)
 
-    await user.click(await screen.findByRole('button', { name: /sync now/i }))
-
-    expect(calls.some((c) => c === 'POST http://localhost:8000/api/repositories/1/sync')).toBe(true)
-  })
-
-  it('reports a failed sync with its reason rather than silently', async () => {
-    const user = userEvent.setup()
-    mockApi({
-      me: signedIn,
-      repositories: new Response(JSON.stringify([REPOSITORY])),
-      sync: () =>
-        new Response(
-          JSON.stringify({ ...SYNC_RUN, status: 'failed', error: 'GitHub returned 403' })
-        ),
-    })
-    renderWithClient(<App />)
-
-    await user.click(await screen.findByRole('button', { name: /sync now/i }))
-
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent(/403/)
-  })
-
-  it('warns when a sync only read part of the history', async () => {
-    const user = userEvent.setup()
-    mockApi({
-      me: signedIn,
-      repositories: new Response(JSON.stringify([REPOSITORY])),
-      sync: () =>
-        new Response(
-          JSON.stringify({
-            ...SYNC_RUN,
-            stats: { ...SYNC_RUN.stats, truncated: ['page cap of 50 reached'] },
-          })
-        ),
-    })
-    renderWithClient(<App />)
-
-    await user.click(await screen.findByRole('button', { name: /sync now/i }))
-
-    expect(await screen.findByText(/partial read/i)).toBeInTheDocument()
-    expect(screen.getByText(/some history was not read/i)).toBeInTheDocument()
+    await screen.findByRole('link', { name: /view metrics/i })
+    expect(screen.queryByRole('button', { name: /sync/i })).not.toBeInTheDocument()
   })
 })
 

@@ -6,8 +6,9 @@ import { fetchActivity, fetchContributors, fetchMetrics, fetchOverview } from '.
 /**
  * How long a repository page's data counts as fresh. Sections that mount a
  * frame late, or a page reopened from the list, reuse it instead of asking the
- * server again. Data only changes when a sync runs: "Sync now" refetches
- * everything, and a scheduled sync shows up within this window.
+ * server again. Data only changes when a sync runs: the sync a page starts
+ * when it opens refetches everything, and a scheduled sync shows up within
+ * this window.
  */
 export const REPOSITORY_DATA_FRESH_MS = 30_000
 

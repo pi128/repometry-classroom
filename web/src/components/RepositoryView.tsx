@@ -1,9 +1,11 @@
 import { useState } from 'react'
 
 import { useOverview } from '../hooks/useOverview'
+import { useSyncOnOpen } from '../hooks/useRepositories'
 import { DEFAULT_DAYS } from '../hooks/usePrefetchRepository'
 import { ApiError } from '../lib/api'
 import { WINDOW_CHOICES } from '../lib/metrics'
+import { timeAgo } from '../lib/time'
 import { stagger, useAfterFirstPaint } from '../lib/motion'
 import LanguageBar from './LanguageBar'
 import ActivityPanels from './ActivityPanels'
@@ -26,9 +28,12 @@ export default function RepositoryView({ repositoryId }: { repositoryId: number 
 
   return (
     <div id="overview" className="scroll-mt-24 space-y-8">
-      <a href="/" className="btn-glass px-4 py-1.5 text-sm">
-        &larr; All repositories
-      </a>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <a href="/" className="btn-glass px-4 py-1.5 text-sm">
+          &larr; All repositories
+        </a>
+        <SyncStatus repositoryId={repositoryId} />
+      </div>
 
       {overview.isPending && (
         <>
@@ -97,5 +102,52 @@ export default function RepositoryView({ repositoryId }: { repositoryId: number 
         <div aria-hidden="true" className="min-h-screen" />
       )}
     </div>
+  )
+}
+
+/**
+ * Opening the page syncs it; this line says what that sync is doing. Quiet on
+ * purpose: the stored data is already on screen, so a sync in progress is
+ * news, not a blocker.
+ */
+function SyncStatus({ repositoryId }: { repositoryId: number }) {
+  const { repository, sync } = useSyncOnOpen(repositoryId)
+  if (!repository) return null
+
+  const alreadyRunning = sync.error instanceof ApiError && sync.error.status === 409
+  const signedOut = sync.error instanceof ApiError && sync.error.status === 401
+  const failed = sync.data?.status === 'failed' || (sync.isError && !alreadyRunning)
+  const last = repository.last_synced_at
+  const ago = last ? timeAgo(last).toLowerCase() : null
+  const text =
+    sync.isPending || alreadyRunning
+      ? 'Checking GitHub for updates…'
+      : signedOut
+        ? 'Sign in again to sync with GitHub.'
+        : failed
+          ? `Could not sync with GitHub just now.${ago ? ` Showing data from ${ago}.` : ''}`
+          : (sync.data?.stats.truncated?.length ?? 0) > 0
+            ? 'Synced, but only part of the history was read (a page limit was reached).'
+            : ago
+              ? `Up to date with GitHub · synced ${ago}`
+              : 'Checking GitHub for updates…'
+
+  return (
+    <p
+      role="status"
+      className={`flex items-center gap-2 text-sm ${failed ? 'text-amber-800' : 'text-stone-600'}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`h-1.5 w-1.5 rounded-full ${
+          sync.isPending || alreadyRunning
+            ? 'animate-pulse bg-violet-500'
+            : failed
+              ? 'bg-amber-500'
+              : 'bg-emerald-500'
+        }`}
+      />
+      {text}
+    </p>
   )
 }

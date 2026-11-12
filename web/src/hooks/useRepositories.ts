@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 
 import { addRepository, fetchRepositories, fetchSuggestions, syncRepository } from '../lib/api'
 
@@ -45,6 +46,37 @@ export function useSyncRepository() {
     // the server, and guessing at the new value here would show a timestamp the
     // database does not have. Everything else a sync can change (the hub, the
     // repository's own page) is refetched too, since those are cached as fresh.
+    // Used by useSyncOnOpen; there is no sync button, syncing is automatic.
     onSettled: () => queryClient.invalidateQueries(),
   })
+}
+
+// Opening a repository catches it up with GitHub, unless it synced moments ago
+// (going back and forth between pages should not resync every time).
+export const SYNC_ON_OPEN_AFTER_MS = 60_000
+
+/**
+ * Sync a repository once when its page opens, so what it shows is current.
+ *
+ * The page renders the stored data straight away; the sync runs alongside and
+ * the sections refresh in place when it finishes. A sync is cheap when nothing
+ * changed (GitHub answers "not modified" to cached requests), so this costs a
+ * few requests, not a re-read of the history.
+ */
+export function useSyncOnOpen(repositoryId: number) {
+  const sync = useSyncRepository()
+  const { data: repositories } = useRepositories()
+  const repository = repositories?.find((r) => r.id === repositoryId)
+  const startedFor = useRef<number | null>(null)
+  const { mutate } = sync
+
+  useEffect(() => {
+    if (!repository || startedFor.current === repositoryId) return
+    startedFor.current = repositoryId
+    const last = repository.last_synced_at
+    const age = last ? Date.now() - new Date(last).getTime() : Infinity
+    if (age > SYNC_ON_OPEN_AFTER_MS) mutate(repositoryId)
+  }, [repository, repositoryId, mutate])
+
+  return { repository, sync }
 }
