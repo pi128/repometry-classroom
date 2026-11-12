@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import RequiredSession
-from app.auth.revocation import NoUsableTokenError, resolve_token
+from app.auth.revocation import NoUsableTokenError, TokenRefreshFailedError, resolve_token
 from app.config import get_settings
 from app.db import get_engine, get_session, get_sessionmaker
 from app.github.cache import EtagStore, NullEtagStore
@@ -122,6 +122,11 @@ def _unscoped_fetcher(http: httpx.AsyncClient, token: str, *, user_id: int) -> R
 async def _token_or_401(session: AsyncSession, user_session: RequiredSession) -> str:
     try:
         return await resolve_token(session, user_session.user)
+    except TokenRefreshFailedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub could not be reached to renew your sign-in. Try again shortly.",
+        ) from exc
     except NoUsableTokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

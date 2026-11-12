@@ -18,7 +18,13 @@ import structlog
 from app.config import Settings
 from app.github.errors import GithubError, TokenRevokedError
 
-__all__ = ["GithubError", "TokenRevokedError", "exchange_code", "fetch_viewer"]
+__all__ = [
+    "GithubError",
+    "TokenRevokedError",
+    "exchange_code",
+    "fetch_viewer",
+    "refresh_access_token",
+]
 
 log = structlog.get_logger(__name__)
 
@@ -32,8 +38,18 @@ TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
 @dataclass(frozen=True)
 class GithubToken:
+    """What GitHub hands back for a code or a refresh token.
+
+    `refresh_token` and `expires_in` are only present when the OAuth App has
+    expiring tokens turned on. Then the access token dies eight hours after it
+    is issued and the refresh token (good for six months, single use) is the
+    only way to get another without sending the user back through sign-in.
+    """
+
     access_token: str
     scope: str
+    refresh_token: str | None = None
+    expires_in: int | None = None
 
 
 @dataclass(frozen=True)
@@ -64,22 +80,63 @@ async def exchange_code(settings: Settings, code: str) -> GithubToken:
             },
         )
 
+    return _read_token(response, what="token exchange")
+
+
+async def refresh_access_token(settings: Settings, refresh_token: str) -> GithubToken:
+    """Trade a refresh token for a new access token and a new refresh token.
+
+    The old refresh token stops working once this succeeds, so the caller must
+    store both new values. `bad_refresh_token` means the refresh token expired
+    or was revoked: the user has to sign in again, which is what
+    `TokenRevokedError` tells every caller.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            response = await client.post(
+                ACCESS_TOKEN_URL,
+                headers={"Accept": "application/json"},
+                data={
+                    "client_id": settings.github_client_id,
+                    "client_secret": settings.github_client_secret,
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                },
+            )
+    except httpx.HTTPError as exc:
+        # Unlike sign-in, this runs inside a sync or a page load; a network
+        # failure must read as "GitHub unreachable", not crash the caller.
+        raise GithubError(f"token refresh could not reach GitHub: {type(exc).__name__}") from exc
+    ok = response.status_code == httpx.codes.OK
+    if ok and response.json().get("error") == "bad_refresh_token":
+        raise TokenRevokedError("GitHub rejected the stored refresh token")
+    return _read_token(response, what="token refresh")
+
+
+def _read_token(response: httpx.Response, *, what: str) -> GithubToken:
+    """Parse GitHub's token endpoint, which reports failure inside a 200."""
     if response.status_code != httpx.codes.OK:
-        raise GithubError(f"token exchange returned {response.status_code}")
+        raise GithubError(f"{what} returned {response.status_code}")
 
     payload = response.json()
     if "error" in payload:
         # error_description is GitHub's text, not ours, and carries no secret.
         raise GithubError(
-            f"token exchange failed: {payload.get('error')} "
+            f"{what} failed: {payload.get('error')} "
             f"({payload.get('error_description', 'no description')})"
         )
 
     token = payload.get("access_token")
     if not token:
-        raise GithubError("token exchange returned no access_token")
+        raise GithubError(f"{what} returned no access_token")
 
-    return GithubToken(access_token=token, scope=payload.get("scope", ""))
+    expires_in = payload.get("expires_in")
+    return GithubToken(
+        access_token=token,
+        scope=payload.get("scope", ""),
+        refresh_token=payload.get("refresh_token") or None,
+        expires_in=int(expires_in) if expires_in else None,
+    )
 
 
 async def fetch_viewer(access_token: str) -> GithubViewer:

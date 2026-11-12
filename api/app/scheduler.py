@@ -93,12 +93,13 @@ async def sync_one_repository(
             return False
 
         try:
-            token = await resolve_token(session, user)
-        except NoUsableTokenError:
+            token = await resolve_token(session, user, settings=settings)
+        except NoUsableTokenError as exc:
             log.info(
                 "sync_skipped_no_token",
                 repository=f"{fresh.owner}/{fresh.name}",
                 user_id=user.id,
+                reason=str(exc),
             )
             await session.commit()
             return False
