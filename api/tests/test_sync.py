@@ -403,3 +403,31 @@ async def test_too_large_contributors_do_not_fail_the_run(
 
     assert run["status"] == "succeeded"
     assert run["stats"]["resources"]["contributors"]["unavailable"] == "too_large"
+
+
+@respx.mock
+async def test_an_unexpected_error_still_closes_the_run(
+    client: httpx.AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Seen live: a Postgres deadlock escaped run_sync, and the run stayed
+    `running` forever because only GitHub errors were caught. Whatever goes
+    wrong, the run row must end."""
+    mock_sign_in()
+    respx.get("https://api.github.com/repos/encode/httpx").mock(
+        return_value=httpx.Response(200, json=repo_payload(), headers={"etag": ETAG, **limits()})
+    )
+    repository_id = await sign_in_and_add(client)
+
+    async def boom(*_: object, **__: object) -> None:
+        raise RuntimeError("deadlock detected")
+
+    monkeypatch.setattr("app.services.sync.sync_languages", boom)
+
+    with pytest.raises(RuntimeError):
+        await client.post(f"/api/repositories/{repository_id}/sync")
+
+    rows = (await db_session.execute(text("SELECT status, error FROM sync_runs"))).all()
+    assert len(rows) == 1
+    assert rows[0].status == "failed"
+    assert "deadlock detected" in rows[0].error
+    assert await db_session.scalar(text("SELECT last_synced_at FROM repositories")) is None

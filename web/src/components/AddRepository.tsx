@@ -25,9 +25,9 @@ export default function AddRepository() {
   const malformed = value.trim().length > 0 && value.trim().split('/').length !== 2
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-5">
+    <section className="glass p-6">
       <h2 className="text-base font-semibold">Add a repository</h2>
-      <p className="mt-1 text-sm text-slate-600">
+      <p className="mt-1 text-sm text-stone-600">
         Any public repository. We only ever read from it.
       </p>
 
@@ -42,12 +42,12 @@ export default function AddRepository() {
           placeholder="pydantic/pydantic"
           aria-describedby={malformed ? 'repo-hint' : undefined}
           aria-invalid={malformed || undefined}
-          className="flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+          className="min-w-0 flex-1 rounded-full border border-white/70 bg-white/55 px-4 py-2.5 text-sm placeholder:text-stone-500 focus:border-stone-500 focus:bg-white/80 focus:outline-none"
         />
         <button
           type="submit"
           disabled={add.isPending || malformed || !value.trim()}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-40"
+          className="btn-dark px-5 py-2.5 text-sm"
         >
           {add.isPending ? 'Adding…' : 'Add'}
         </button>
@@ -67,14 +67,16 @@ export default function AddRepository() {
 
       {suggestions.data && suggestions.data.length > 0 && (
         <div className="mt-4">
-          <h3 className="text-xs font-medium tracking-wide text-slate-500 uppercase">Yours</h3>
+          <h3 className="text-xs font-semibold tracking-[0.15em] text-stone-600 uppercase">
+            Yours
+          </h3>
           <ul className="mt-2 flex flex-wrap gap-2">
             {suggestions.data.slice(0, 8).map((s) => (
               <li key={`${s.owner}/${s.name}`}>
                 <button
                   type="button"
                   onClick={() => setValue(`${s.owner}/${s.name}`)}
-                  className="rounded-full border border-slate-300 px-3 py-1 text-xs hover:bg-slate-100"
+                  className="btn-glass px-3 py-1 text-xs"
                 >
                   {s.owner}/{s.name}
                 </button>

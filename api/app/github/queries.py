@@ -31,7 +31,6 @@ fragment actorFields on Actor {
   avatarUrl
   ... on User { id }
   ... on Bot { id }
-  ... on Organization { id }
 }
 """
 

@@ -9,15 +9,20 @@ import { signInUrl } from '../lib/api'
  */
 export default function SignInPanel() {
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-8 text-center">
-      <h2 className="text-lg font-semibold">Sign in to get started</h2>
-      <p className="mx-auto mt-2 max-w-md text-sm text-slate-600">
+    <section className="glass mx-auto max-w-2xl px-8 py-14 text-center sm:px-14">
+      <p className="text-xs font-semibold tracking-[0.2em] text-stone-600 uppercase">
+        Delivery metrics for any public repository
+      </p>
+      <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
+        Sign in to get started
+      </h2>
+      <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-stone-700">
         We ask GitHub for permission to read your profile — nothing else. This application never
         writes to GitHub: it creates no issues, leaves no comments, and merges nothing.
       </p>
       <a
         href={signInUrl()}
-        className="mt-6 inline-flex items-center gap-2 rounded-md bg-slate-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:ring-offset-2"
+        className="btn-dark mt-8 px-6 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-700 focus-visible:ring-offset-2"
       >
         Sign in with GitHub
       </a>

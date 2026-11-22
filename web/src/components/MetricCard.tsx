@@ -24,32 +24,29 @@ export default function MetricCard({ metric }: { metric: Metric }) {
   const hiddenReviewers = Math.max(0, shownReviewers.length - MAX_REVIEWERS)
 
   return (
-    <article
-      aria-labelledby={titleId}
-      className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-5"
-    >
+    <article aria-labelledby={titleId} className="glass lift flex flex-col gap-4 p-6">
       <div>
-        <h3 id={titleId} className="text-sm font-medium text-slate-900">
+        <h3 id={titleId} className="text-sm font-semibold text-stone-900">
           {label.title}
         </h3>
-        <p className="mt-0.5 text-xs text-slate-500">{label.description}</p>
+        <p className="mt-1 text-xs leading-relaxed text-stone-600">{label.description}</p>
       </div>
 
       {summary.suppressed || summary.median === null || summary.p75 === null ? (
-        <p className="text-sm text-slate-600">Not enough data (n = {summary.n})</p>
+        <p className="text-sm text-stone-600">Not enough data (n = {summary.n})</p>
       ) : (
         <div>
-          <p className="text-2xl font-semibold tabular-nums">
+          <p className="text-4xl font-semibold tracking-tight tabular-nums">
             {formatValue(metric.unit, summary.median)}
           </p>
-          <p className="text-xs text-slate-500 tabular-nums">
+          <p className="mt-1 text-xs text-stone-600 tabular-nums">
             median · p75 {formatValue(metric.unit, summary.p75)} · n = {summary.n}
           </p>
         </div>
       )}
 
       {metric.share && (
-        <p className="text-sm text-slate-700">
+        <p className="text-sm text-stone-700">
           {metric.share.suppressed || metric.share.value === null
             ? `Share reviewed: not enough data (n = ${metric.share.n})`
             : `${Math.round(metric.share.value * 100)}% of merged pull requests had a review (n = ${metric.share.n})`}
@@ -62,15 +59,21 @@ export default function MetricCard({ metric }: { metric: Metric }) {
             <XAxis dataKey="week" hide />
             <YAxis hide domain={[0, 'auto']} />
             <Tooltip
+              contentStyle={{
+                background: 'rgba(255,255,255,0.85)',
+                border: '1px solid rgba(255,255,255,0.9)',
+                borderRadius: 12,
+                boxShadow: '0 8px 24px -8px rgba(68,44,22,0.35)',
+              }}
               formatter={(value) => formatValue(metric.unit, Number(value))}
               labelFormatter={(week) => `Week of ${String(week)}`}
             />
             <Line
               type="monotone"
               dataKey="median"
-              stroke="#0f172a"
-              strokeWidth={1.5}
-              dot={{ r: 2 }}
+              stroke="#1c1917"
+              strokeWidth={2}
+              dot={{ r: 2.5, fill: '#1c1917' }}
               connectNulls={false}
               isAnimationActive={false}
             />
@@ -84,8 +87,8 @@ export default function MetricCard({ metric }: { metric: Metric }) {
           <tbody>
             {shownReviewers.slice(0, MAX_REVIEWERS).map((r) => (
               <tr key={r.login}>
-                <td className="py-0.5 text-slate-700">{r.login}</td>
-                <td className="py-0.5 text-right tabular-nums text-slate-500">
+                <td className="py-0.5 text-stone-800">{r.login}</td>
+                <td className="py-0.5 text-right text-stone-600 tabular-nums">
                   {formatValue(metric.unit, r.median as number)} · n = {r.n}
                 </td>
               </tr>
@@ -94,19 +97,19 @@ export default function MetricCard({ metric }: { metric: Metric }) {
         </table>
       )}
       {hiddenReviewers > 0 && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-stone-600">
           and {hiddenReviewers} more reviewer{hiddenReviewers === 1 ? '' : 's'}
         </p>
       )}
       {thinReviewers > 0 && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-stone-600">
           {thinReviewers} reviewer{thinReviewers === 1 ? '' : 's'} with fewer than 5 reviews not
           shown.
         </p>
       )}
 
       {counts.length > 0 && (
-        <ul className="text-xs text-slate-500">
+        <ul className="mt-auto border-t border-white/60 pt-3 text-xs text-stone-600">
           {counts.map(([key, n]) => (
             <li key={key}>
               {n} {countLabel(key, metric.key)}

@@ -23,25 +23,28 @@ export default function App() {
   const metricsFor = repoParam !== null && /^\d+$/.test(repoParam) ? Number(repoParam) : null
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-4">
-          <h1 className="text-lg font-semibold tracking-tight">SP-29 GitHub Analyzer</h1>
-          {me ? <UserBadge me={me} /> : null}
+    <div className="min-h-screen text-stone-900">
+      <header className="sticky top-0 z-10 px-4 pt-4 sm:px-6">
+        <div className="glass mx-auto flex max-w-6xl items-center justify-between rounded-full py-2 pr-2 pl-5">
+          <a href="/" className="flex items-center gap-2.5">
+            <Mark />
+            <h1 className="text-base font-semibold tracking-tight">RepoMetry</h1>
+          </a>
+          {me ? <UserBadge me={me} /> : <span className="py-4" />}
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-6 py-10">
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
         <AuthNotice />
 
         {isPending && (
-          <p role="status" className="text-slate-600">
+          <p role="status" className="text-stone-600">
             Checking your session…
           </p>
         )}
 
         {isError && (
-          <p role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-800">
+          <p role="alert" className="glass px-5 py-3 text-sm text-red-800">
             Cannot reach the API: {error.message}. Is it running on port 8000?
           </p>
         )}
@@ -52,19 +55,47 @@ export default function App() {
 
         {me && metricsFor === null && (
           <div className="space-y-6">
-            <RepositoryList />
-            <AddRepository />
-            <p className="text-xs text-slate-500">
-              Syncing reads pull requests, reviews, issues, and commits into this
-              application&rsquo;s own database. Open a repository&rsquo;s metrics to see what they
-              say.
-            </p>
+            <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+              {`${greeting()}, ${me.login}`}
+            </h2>
+            <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+              <RepositoryList />
+              <div className="space-y-6">
+                <AddRepository />
+                <p className="px-2 text-xs leading-relaxed text-stone-600">
+                  Syncing reads pull requests, reviews, issues, and commits into this
+                  application&rsquo;s own database. Open a repository&rsquo;s metrics to see what
+                  they say.
+                </p>
+              </div>
+            </div>
           </div>
         )}
       </main>
 
       <StackStatus />
     </div>
+  )
+}
+
+function greeting(now = new Date()): string {
+  const hour = now.getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 18) return 'Good afternoon'
+  return 'Good evening'
+}
+
+/** Three rising bars: the product is about trends. Decorative only. */
+function Mark() {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-8 w-8 items-end justify-center gap-[3px] rounded-full bg-stone-900 pb-2"
+    >
+      <span className="h-2 w-[3px] rounded-full bg-amber-200" />
+      <span className="h-3 w-[3px] rounded-full bg-amber-300" />
+      <span className="h-4 w-[3px] rounded-full bg-amber-400" />
+    </span>
   )
 }
 
@@ -75,15 +106,22 @@ function StackStatus() {
     queryFn: fetchHealth,
     retry: false,
   })
+  const healthy = data?.status === 'ok' && data.database === 'ok'
 
   return (
-    <footer className="mx-auto max-w-3xl px-6 pb-10 text-xs text-slate-500">
-      {isError && <span role="status">API unreachable</span>}
-      {data && (
-        <span role="status">
-          API {data.status} · database {data.database}
-        </span>
-      )}
+    <footer className="mx-auto max-w-6xl px-4 pb-10 text-xs text-stone-600 sm:px-6">
+      <span className="glass inline-flex items-center gap-2 rounded-full px-3 py-1.5">
+        <span
+          aria-hidden="true"
+          className={`h-1.5 w-1.5 rounded-full ${healthy ? 'bg-emerald-500' : isError ? 'bg-red-500' : 'bg-stone-400'}`}
+        />
+        {isError && <span role="status">API unreachable</span>}
+        {data && (
+          <span role="status">
+            API {data.status} · database {data.database}
+          </span>
+        )}
+      </span>
     </footer>
   )
 }
