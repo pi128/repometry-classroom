@@ -70,6 +70,27 @@ async def test_languages_come_with_shares_largest_first(
 
 
 @respx.mock
+async def test_zero_byte_languages_do_not_divide_by_zero(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    repo_id = await _signed_in_with_repo(client)
+    db_session.add(RepositoryLanguage(repository_id=repo_id, language="Python", bytes=0))
+    b = Builder(db_session)
+    repo = await db_session.get(Repository, repo_id)
+    assert repo is not None
+    await b.snapshot_status(repo, "languages")
+
+    response = await client.get(f"/api/repositories/{repo_id}/overview")
+
+    assert response.status_code == 200
+    assert response.json()["languages"] == {
+        "items": [{"language": "Python", "bytes": 0, "share": 0.0}],
+        "total_bytes": 0,
+        "unavailable": None,
+    }
+
+
+@respx.mock
 async def test_no_email_ever_leaves_the_api(
     client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
