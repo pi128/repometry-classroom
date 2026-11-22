@@ -15,6 +15,8 @@ from app.models import (
     Issue,
     PullRequest,
     Repository,
+    RepositoryContributor,
+    RepositorySnapshotStatus,
     Review,
     ReviewRequest,
 )
@@ -148,6 +150,7 @@ class Builder:
         *,
         author: GithubActor | None = None,
         email: str | None = None,
+        name: str | None = None,
         merge: bool = False,
     ) -> Commit:
         sha = f"{next(_ids):040x}"
@@ -157,8 +160,39 @@ class Builder:
                 sha=sha,
                 author_id=author.id if author else None,
                 author_email=email,
+                author_name=name,
                 authored_at=authored,
                 committed_at=authored,
                 is_merge=merge,
+            )
+        )
+
+    async def contributor(
+        self,
+        repo: Repository,
+        position: int,
+        contributions: int,
+        *,
+        actor: GithubActor | None = None,
+        name: str | None = None,
+        email: str | None = None,
+    ) -> RepositoryContributor:
+        return await self._add(
+            RepositoryContributor(
+                repository_id=repo.id,
+                position=position,
+                actor_id=actor.id if actor else None,
+                anonymous_name=name,
+                anonymous_email=email,
+                contributions=contributions,
+            )
+        )
+
+    async def snapshot_status(
+        self, repo: Repository, resource: str, reason: str | None = None
+    ) -> RepositorySnapshotStatus:
+        return await self._add(
+            RepositorySnapshotStatus(
+                repository_id=repo.id, resource=resource, unavailable_reason=reason
             )
         )

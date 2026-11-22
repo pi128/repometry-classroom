@@ -13,7 +13,7 @@ import respx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.github.budget import RateLimitBudget
-from app.github.cache import EtagStore
+from app.github.cache import EtagStore, url_cache_key
 from app.github.pagination import paginate, parse_link_header
 from app.github.rest import RestFetcher
 from app.models import Repository
@@ -194,3 +194,19 @@ async def test_query_parameters_apply_to_the_first_page_only(
     assert route.calls[0].request.url.params["state"] == "all"
     assert "state" not in route.calls[1].request.url.params
     assert route.calls[1].request.url.params["page"] == "2"
+
+
+@respx.mock
+async def test_pagination_can_read_unconditionally(db_session: AsyncSession) -> None:
+    repo = Repository(github_node_id="R_pg_uncond", owner="encode", name="httpx")
+    db_session.add(repo)
+    await db_session.flush()
+    store = EtagStore(db_session, repo.id)
+    url = "https://api.github.com/repos/encode/httpx/contributors"
+    await store.remember(url_cache_key(url), 'W/"old"')
+    route = respx.get(url).mock(return_value=httpx.Response(200, json=[{"a": 1}]))
+    async with httpx.AsyncClient() as http:
+        fetcher = RestFetcher(http=http, token="t", budget=RateLimitBudget(floor=500), store=store)
+        pages = [p async for p in paginate(fetcher, url, max_pages=5, conditional=False)]
+    assert pages[0].items == [{"a": 1}]
+    assert "if-none-match" not in route.calls[0].request.headers

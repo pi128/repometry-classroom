@@ -7,6 +7,7 @@ assert.
 """
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -52,12 +53,13 @@ def repo_payload(branch: str = "master") -> dict[str, object]:
     }
 
 
-def mock_sign_in() -> None:
-    mock_quiet_resources()
+def mock_sign_in() -> dict[str, Any]:
+    routes = mock_quiet_resources()
     respx.post("https://github.com/login/oauth/access_token").mock(
         return_value=httpx.Response(200, json={"access_token": TOKEN, "scope": "read:user"})
     )
     respx.get("https://api.github.com/user").mock(return_value=httpx.Response(200, json=VIEWER))
+    return routes
 
 
 async def sign_in_and_add(client: httpx.AsyncClient) -> int:
@@ -360,3 +362,44 @@ async def test_run_sync_raises_when_the_lock_is_held(db_session: AsyncSession) -
                 repository=repository,
                 trigger="manual",
             )
+
+
+@respx.mock
+async def test_a_sync_records_languages_and_contributors(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    mock_sign_in()
+    respx.get("https://api.github.com/repos/encode/httpx").mock(
+        return_value=httpx.Response(200, json=repo_payload(), headers=limits())
+    )
+    repo_id = await sign_in_and_add(client)
+    run = (await client.post(f"/api/repositories/{repo_id}/sync")).json()
+
+    assert run["status"] == "succeeded"
+    assert run["stats"]["resources"]["languages"]["unavailable"] == "none_detected"
+    assert run["stats"]["resources"]["contributors"]["unavailable"] == "empty_repository"
+
+
+@respx.mock
+async def test_too_large_contributors_do_not_fail_the_run(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    routes = mock_sign_in()
+    routes["contributors"].mock(
+        return_value=httpx.Response(
+            403,
+            json={
+                "message": "The history or contributor list is too large to list "
+                "contributors for this repository via the API."
+            },
+            headers=limits(),
+        )
+    )
+    respx.get("https://api.github.com/repos/encode/httpx").mock(
+        return_value=httpx.Response(200, json=repo_payload(), headers=limits())
+    )
+    repo_id = await sign_in_and_add(client)
+    run = (await client.post(f"/api/repositories/{repo_id}/sync")).json()
+
+    assert run["status"] == "succeeded"
+    assert run["stats"]["resources"]["contributors"]["unavailable"] == "too_large"

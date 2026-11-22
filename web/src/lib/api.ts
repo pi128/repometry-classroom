@@ -219,3 +219,89 @@ export async function fetchMetrics(
   const response = await fetch(url.toString(), { credentials: 'include' })
   return json<MetricsReport>(response, 'Could not load metrics')
 }
+
+export type Unavailable = 'not_synced' | 'empty_repository' | 'too_large' | 'none_detected'
+
+export interface RepoSummary {
+  owner: string
+  name: string
+  description: string | null
+  homepage: string | null
+  stars: number | null
+  forks: number | null
+  watchers: number | null
+  open_issues_and_prs: number | null
+  license_spdx: string | null
+  topics: string[]
+  archived: boolean | null
+  primary_language: string | null
+  github_created_at: string | null
+  pushed_at: string | null
+  last_synced_at: string | null
+}
+
+export interface LanguageShare {
+  language: string
+  bytes: number
+  share: number
+}
+
+export interface Overview {
+  summary: RepoSummary
+  languages: { items: LanguageShare[]; total_bytes: number; unavailable: Unavailable | null }
+}
+
+export interface AllTimeItem {
+  position: number
+  login: string | null
+  name: string | null
+  avatar_url: string | null
+  anonymous: boolean
+  is_bot: boolean
+  contributions: number
+}
+
+export interface ActivityCounts {
+  commits: number
+  prs_opened: number
+  prs_merged: number
+  reviews: number
+}
+
+export interface WindowPerson extends ActivityCounts {
+  login: string
+  avatar_url: string | null
+  email_only: boolean
+}
+
+export interface ContributorsReport {
+  since: string
+  until: string
+  all_time: {
+    items: AllTimeItem[]
+    total: number
+    anonymous_count: number
+    unavailable: Unavailable | null
+  }
+  window: { people: WindowPerson[]; bot_activity: ActivityCounts }
+}
+
+export async function fetchOverview(id: number): Promise<Overview> {
+  const response = await fetch(`${API_BASE_URL}/api/repositories/${id}/overview`, {
+    credentials: 'include',
+  })
+  return json<Overview>(response, 'Could not load the repository summary')
+}
+
+/** Same window as fetchMetrics, so the two sections always describe the same days. */
+export async function fetchContributors(
+  id: number,
+  days: number,
+  now: Date = new Date()
+): Promise<ContributorsReport> {
+  const since = new Date(now.getTime() - days * 86400_000).toISOString()
+  const url = new URL(`/api/repositories/${id}/contributors`, API_BASE_URL)
+  url.searchParams.set('since', since)
+  const response = await fetch(url.toString(), { credentials: 'include' })
+  return json<ContributorsReport>(response, 'Could not load contributors')
+}

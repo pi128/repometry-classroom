@@ -274,3 +274,27 @@ golden file stores timestamps in UTC; values below are seconds.
 - Per-file PR size (ignored globs): not ingested; the metric says "all files".
 - Co-author trailers and email aliasing: commit messages are not stored.
 - Metric performance on a large repository: measured in Phase 5 against astral-sh/ruff.
+
+## Phase 4
+
+### Golden file spot-checks: repository overview and contributors
+
+Checked on 2026-10-09 via `gh api` (authenticated, same data github.com renders).
+Contributors and languages were recorded on 2026-10-09, so they match today exactly.
+The pull request slice was recorded on 2026-08-31 and is bounded (91 merged pull
+requests in the golden window against 185 on GitHub), so window counts are expected
+to be lower than GitHub's, never higher.
+
+| Check | Golden | GitHub today | Match |
+|---|---|---|---|
+| All-time #1 | samuelcolvin 1170 | samuelcolvin 1170 | yes |
+| All-time #2 | Viicos 720 | Viicos 720 | yes |
+| All-time #3 | dependabot[bot] 459 (bot) | dependabot[bot] 459 | yes |
+| All-time #4, #5 | sydney-runkle 453, dmontagu 356 | same | yes |
+| Contributors incl. anonymous | 817 (359 anonymous) | `contributors?anon=1` last page = 817 | yes |
+| Languages, in order | Python 6283477, Rust 1329455, Makefile 9310, JavaScript 3242, HTML 2474, Shell 2167 | identical bytes and order | yes |
+| Window row: Viicos merged PRs | 55 | 80 (`merged:2026-06-02..2026-08-30`) | expected gap: bounded recording slice, not a formula error |
+| Window row: davidhewitt merged PRs | 4 | 8 (same query) | expected gap: same cause |
+
+The golden window rows cannot be matched to github.com one for one while the slice is
+bounded; the all-time and language rows (recorded today) are exact.

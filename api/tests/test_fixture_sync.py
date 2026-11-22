@@ -87,6 +87,14 @@ def mock_from(bundle: dict[str, Any]) -> None:
     respx.get(host="api.github.com", path=f"/repos/{owner}/{name}/commits").mock(
         return_value=httpx.Response(200, json=bundle["commits"], headers=rate_limit_headers())
     )
+    respx.get(host="api.github.com", path=f"/repos/{owner}/{name}/languages").mock(
+        return_value=httpx.Response(200, json=bundle["languages"], headers=rate_limit_headers())
+    )
+    respx.get(host="api.github.com", path=f"/repos/{owner}/{name}/contributors").mock(
+        return_value=httpx.Response(
+            200, json=bundle["contributors"][:100], headers=rate_limit_headers()
+        )
+    )
 
 
 async def sign_in_and_add(client: httpx.AsyncClient, bundle: dict[str, Any]) -> int:

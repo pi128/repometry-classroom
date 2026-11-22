@@ -21,4 +21,7 @@ async def test_metrics_over_the_recording_match_the_golden_file(
         assert actual["metrics"][key]["counts"] == metric["counts"], key
         assert actual["metrics"][key]["summary"] == metric["summary"], key
         assert actual["metrics"][key]["share"] == metric["share"], key
+    assert actual["overview"] == expected["overview"]
+    assert actual["contributors"]["all_time_top"] == expected["contributors"]["all_time_top"]
+    assert actual["contributors"]["window_people"] == expected["contributors"]["window_people"]
     assert actual == expected

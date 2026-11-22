@@ -90,6 +90,174 @@ Commit messages aren't stored.
 - PR size counts every file, lockfiles and generated code included; ignoring
   them needs per-file data (Phase 4 candidate).
 
+## Repository overview
+
+The summary card, the language bar and the contributors section (Phase 4). They
+are read from what the last sync stored, so every number is as of the "Data from
+…" line on the summary. Served by `GET /api/repositories/{id}/overview` (summary
+and languages, no window) and `GET /api/repositories/{id}/contributors?since=&until=`
+(contributors, all time and in the window). **No email address is ever returned
+by either** (`test_no_email_ever_leaves_the_api`).
+
+Anything GitHub did not give us is `null` and reads as "unavailable, and why",
+never as a zero: GitHub saying "no stars" and GitHub not saying are different
+facts.
+
+### Summary fields
+
+All twelve come from one request, `GET /repos/{owner}/{name}`, the same one the
+sync already makes for the default branch; no extra request is spent.
+
+| Field | GitHub field | Rule |
+|---|---|---|
+| `description` | `description` | empty is stored as null |
+| `homepage` | `homepage` | GitHub sends `""` for "none"; stored as null |
+| `stars` | `stargazers_count` | |
+| `forks` | `forks_count` | |
+| `watchers` | `subscribers_count` | **not** `watchers_count`, which is a legacy alias for stars |
+| `open_issues_and_prs` | `open_issues_count` | named for what it counts: GitHub includes open pull requests |
+| `license_spdx` | `license.spdx_id` | `NOASSERTION` (a license file exists, GitHub could not tell which) is stored as null, so is no license at all |
+| `topics` | `topics` | a list; empty when none |
+| `archived` | `archived` | null unless GitHub sent a true/false |
+| `primary_language` | `language` | GitHub's own pick; the language bar is computed separately (below) and the summary card does not display this field |
+| `github_created_at` | `created_at` | |
+| `pushed_at` | `pushed_at` | as GitHub reports it |
+
+A count that is not a whole number is stored as null. A 304 on the metadata
+request leaves the stored values as they are, which is correct: nothing changed.
+
+- **Watchers are subscribers.** The page's "watchers" is `subscribers_count`, the
+  people watching the repository for notifications. GitHub's `watchers_count` is
+  the same number as stars, and using it would show every repository with equal
+  stars and watchers.
+- **"Open issues + PRs" is not the issues metric.** GitHub's `open_issues_count`
+  counts open issues **and** open pull requests (`encode/httpx` reports 143 with
+  issues switched off entirely: `docs/github-api-findings.md` §10). The `open`
+  count in the Issue lead time row above is different: open issues only, by
+  human or deleted authors. The two will not agree and are not meant to.
+- A missing fact is shown as "—" with the reason as its tooltip. Counts of
+  10,000 or more are abbreviated (`12.3k`, `1.2M`); below that the exact number
+  is shown.
+
+### Languages
+
+Bytes of code per language, from GitHub's `GET /repos/{owner}/{name}/languages`
+(as GitHub's linguist counts them). Each sync that gets a changed answer replaces
+the repository's rows whole; a 304 touches nothing. A language with 0 bytes is
+not stored.
+
+- **share = bytes ÷ total bytes of all stored languages**, computed by the API
+  (rounded to 4 decimal places, so 0.01% resolution) so the bar and the legend
+  cannot disagree. Languages are listed largest first, ties by name.
+- **The page folds every language under 1% into "Other"**: a language is kept
+  when its share is 0.01 or more, judged on the rounded share, so a language at
+  exactly 1.0% stays. "Other" is the sum of the folded shares and is always
+  listed last, however large it is. Percentages are shown to one decimal place,
+  so a legend can add up to 99.9% or 100.1%.
+- No languages reads as one of three messages, never an empty bar:
+  `none_detected` (GitHub answered `{}`: no programming language found),
+  `empty_repository` (the same answer for a repository whose contributor list is
+  also empty, because "none detected" would claim it has code) or `not_synced`.
+
+### Contributors, all time
+
+GitHub's own ranking from `GET /repos/{owner}/{name}/contributors?anon=1&per_page=100`,
+stored as it came, in GitHub's order (`position`, 1-based). Nothing here is
+recomputed from our own data, so it can and will differ from the window table.
+
+- **Ranked by commits only.** `contributions` is GitHub's commit count. Pull
+  requests, reviews and issues do not count towards it.
+- **One list, anonymous entries interleaved.** `total` counts every entry,
+  linked accounts, anonymous entries and bots alike; `anonymous_count` counts the
+  anonymous ones.
+- **"Anonymous" means GitHub could not match the commit email to an account.**
+  It does not mean "ranked low" or "outside the top 500": measured on
+  pydantic/pydantic, 359 of 817 entries are anonymous and the first is at
+  position 40 (`docs/github-api-findings.md` §11). An anonymous entry has no
+  login and is shown by the commit's author name; a name containing `@` is shown
+  as "Unknown author", and a missing name is blank. The email is kept only so
+  `…[bot]@…` addresses can be recognised, and is never returned.
+- **Bots are flagged, not hidden.** An entry has `is_bot` set when the linked
+  account is typed `Bot` by GitHub or its login is in `BOT_LOGINS`, or when the
+  anonymous email contains `[bot]@` (any case). The entry keeps its place and its
+  count: removing it would misreport GitHub's ranking. (The window table does the
+  opposite, see below.)
+- **All pages or nothing.** The list is replaced only when every page was read.
+  If the page cap (`SYNC_MAX_PAGES`, default 50 pages of 100 entries) is reached,
+  the previous list is kept and the run records the cap; "half a ranking
+  presented as the ranking" is worse than the last whole one. A page that
+  answers 304 proves nothing about the others (a new one-commit contributor lands
+  on the last page), so the list is treated as unchanged only when **every** page
+  answers 304; otherwise it is re-read from page one.
+- **"Too large"** (`too_large`): GitHub refuses with a 403 whose message says the
+  history or contributor list is too large to list (torvalds/linux). That is an
+  answer about the repository, not a failure: the sync records it, the other
+  resources still sync, and the stored list is **cleared**, since it can no
+  longer be refreshed and would otherwise be silently stale. The page says "Too
+  many contributors for GitHub to list."
+- **"Empty repository"** (`empty_repository`): GitHub answered `204 No Content`
+  with no body (it has no commits), or an empty list. Zero contributors are
+  stored.
+- `not_synced` means no answer has been recorded yet. A repository whose very
+  first contributor read hit the page cap also reads `not_synced`, because
+  nothing was stored to record an answer against.
+
+### Contributors, in the window
+
+Counted from the pull requests, reviews and commits the sync already holds, for
+each person, over `[since, until)`. The window is built by the same `Window` as
+`/metrics`: it defaults to the last 90 days ending now, naive datetimes are read
+as UTC, and `since` must be earlier than `until` and no more than two years
+before it (422 otherwise). **The start is inclusive and the end is exclusive**,
+on each count's own timestamp, so an event at exactly `until` belongs to the next
+window (`test_window_counts_each_kind_on_its_own_timestamp`,
+`test_since_is_inclusive`).
+
+| Count | Timestamp | What it counts |
+|---|---|---|
+| `commits` | `commits.authored_at` | non-merge commits on the default branch |
+| `prs_opened` | `pull_requests.created_at` | pull requests the person authored, whatever became of them (drafts and PRs closed unmerged included) |
+| `prs_merged` | `pull_requests.merged_at` | pull requests the person authored that were merged; credited to the **author**, not to whoever pressed merge |
+| `reviews` | `reviews.submitted_at` | reviews the person submitted, any state (approved, changes requested, commented, dismissed), never on their own pull request |
+
+- **Each count uses its own timestamp.** A pull request opened before the window
+  and merged inside it adds to `prs_merged` only; one opened and merged inside
+  it adds to both. `commits` use `authored_at`, not the later commit date.
+- **Merge commits are not counted** (a commit with more than one parent), as in
+  commit frequency. Unlike commit frequency, the window is **not** trimmed to
+  whole ISO weeks, so these commit counts will not match that chart.
+- **`reviews` counts reviews, not pull requests**: three reviews by one person
+  on one pull request are 3. A review on your own pull request is never counted.
+  A review with no submitted time is not counted. A review on a pull request
+  whose author is unknown is counted, because it cannot be shown to be a
+  self-review.
+- **One person, one row.** Activity is keyed on the GitHub account, so someone who
+  commits under two emails (`test_a_linked_person_with_two_emails_is_one_row`) or
+  who both commits and reviews is a single row with all four counts.
+- **Unlinked commits** (GitHub matched no account) are grouped by their
+  **lower-cased** email: `Dev@Example.com` and `dev@example.com` are one row
+  (`test_unlinked_commits_group_by_email_and_never_show_it`). The row is shown by
+  the commit author's name (if one email was used with several names, one of them
+  is shown), flagged `email_only`, with no avatar. A name containing `@` is shown
+  as "Unknown author". The same person under two different unlinked emails is two
+  rows, and an unlinked email is never merged into a linked account: identity
+  merging is out of scope.
+- **Left out of every row, and not counted anywhere:** commits with no account
+  **and** no (or an empty) email, and pull requests and reviews whose author or
+  reviewer account was **deleted** (nobody to show). They appear in neither
+  `people` nor `bot_activity`.
+- **Bots are summed, not listed.** The rule is the one used everywhere (see "Who
+  counts"): `is_bot`, `BOT_LOGINS`, and a `…[bot]@…` commit email, which makes a
+  commit a bot's even when GitHub linked it to a human account. Their commits,
+  pull requests opened and merged, and reviews are added up in `bot_activity`
+  (`test_bots_are_summed_not_listed`). A human's review of a bot's pull request
+  still counts for the human.
+- **Order:** by the sum of the four counts, highest first, ties by login without
+  regard to case. The API returns everyone; the page decides how many to show.
+- Everything is as of the last sync. The window numbers come from our copy and
+  the all-time number from GitHub, so the same person's all-time commits and
+  window commits are not expected to reconcile.
+
 ## Golden file
 
 `api/tests/golden/pydantic-metrics.json` pins every sample and summary over the

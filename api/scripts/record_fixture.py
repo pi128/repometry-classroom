@@ -3,6 +3,7 @@
 Run by hand, rarely:
 
     cd api && GH_TOKEN=$(gh auth token) uv run python scripts/record_fixture.py
+    cd api && GH_TOKEN=$(gh auth token) uv run python scripts/record_fixture.py --extend
 
 Why a recording rather than hand-written payloads: hand-written fixtures encode
 what we *think* GitHub returns. Three of this project's bugs came from the gap
@@ -56,6 +57,65 @@ rest_headers = {
     "X-GitHub-Api-Version": "2022-11-28",
     "User-Agent": "sp29-fixture-recorder",
 }
+
+# Fields ingestion reads from a /contributors entry. The full entries carry a
+# dozen API URLs each, and 800 of them would push the fixture past the
+# repository's 512KB file limit for data nothing reads.
+CONTRIBUTOR_FIELDS = (
+    "login",
+    "id",
+    "node_id",
+    "avatar_url",
+    "type",
+    "contributions",
+    "name",
+    "email",
+)
+
+
+def extend() -> None:
+    """Add /languages and /contributors to the existing recording.
+
+    The pull requests, issues and commits are left exactly as recorded, so the
+    Phase 3 golden numbers do not move. `recorded_at` says which parts are newer.
+    """
+    import datetime
+
+    bundle = json.loads(gzip.decompress(OUT.read_bytes()))
+    with httpx.Client(timeout=60.0) as client:
+        languages = client.get(
+            f"https://api.github.com/repos/{OWNER}/{NAME}/languages", headers=rest_headers
+        ).json()
+        contributors: list[Any] = []
+        url: str | None = (
+            f"https://api.github.com/repos/{OWNER}/{NAME}/contributors?anon=1&per_page=100"
+        )
+        while url:
+            response = client.get(url, headers=rest_headers)
+            contributors.extend(
+                {k: e[k] for k in CONTRIBUTOR_FIELDS if k in e} for e in response.json()
+            )
+            url = response.links.get("next", {}).get("url")
+    today = datetime.date.today().isoformat()
+    bundle["languages"] = languages
+    bundle["contributors"] = contributors
+    recorded = bundle.setdefault("recorded_at", {})
+    recorded.setdefault("pull_requests", "2026-08-31")
+    recorded.setdefault("issues", "2026-08-31")
+    recorded.setdefault("commits", "2026-08-31")
+    recorded["languages"] = today
+    recorded["contributors"] = today
+    OUT.write_bytes(gzip.compress(json.dumps(bundle).encode(), 9))
+    anonymous = sum(1 for c in contributors if c.get("type") == "Anonymous")
+    print(
+        f"extended {OUT.name} ({OUT.stat().st_size / 1024:.0f} KB): "
+        f"{len(languages)} languages, {len(contributors)} contributors ({anonymous} anonymous)"
+    )
+
+
+if "--extend" in sys.argv:
+    extend()
+    sys.exit(0)
 
 with httpx.Client(timeout=60.0) as client:
     print(f"recording {OWNER}/{NAME} ...")

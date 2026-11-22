@@ -30,3 +30,9 @@ async def test_replaying_the_recording_ingests_every_kind_of_row(
     assert await count(PullRequest) == 200
     assert await count(Issue) == 69
     assert await count(Commit) == 100
+
+
+async def test_the_recording_includes_languages_and_contributors(db_session: AsyncSession) -> None:
+    _, stats = await ingest_bundle(db_session, load_bundle(), added_by=None)
+    assert stats.languages >= 3  # pydantic is Python + Rust + more
+    assert stats.contributors >= 800  # 817 when measured on 2026-10-09

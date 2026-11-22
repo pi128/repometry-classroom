@@ -8,6 +8,7 @@ from app.models.oauth_state import OAuthState
 from app.models.pull_request import PullRequest, Review, ReviewRequest
 from app.models.repository import Repository
 from app.models.session import UserSession
+from app.models.snapshot import RepositoryContributor, RepositoryLanguage, RepositorySnapshotStatus
 from app.models.sync import SyncCursor, SyncRun
 from app.models.user import User
 
@@ -21,6 +22,9 @@ __all__ = [
     "PullRequest",
     "Repository",
     "RepositoryAccess",
+    "RepositoryContributor",
+    "RepositoryLanguage",
+    "RepositorySnapshotStatus",
     "Review",
     "ReviewRequest",
     "SyncCursor",

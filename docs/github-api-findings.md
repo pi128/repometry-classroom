@@ -204,6 +204,39 @@ with issues *disabled* is correct and looks broken.
 This is also why the fixture repository changed from `encode/httpx` to
 `pydantic/pydantic`; see ADR 0010.
 
+## 11. `/contributors`: anonymous entries interleave, 304 on page one proves nothing
+
+Measured 2026-10-09 with `?anon=1&per_page=100`, before Phase 4 was planned.
+
+| Repository | Pages | Entries | Anonymous | Linked |
+|---|---|---|---|---|
+| pydantic/pydantic | 9 | 817 | 359 | 458 |
+| astral-sh/ruff | 10 | 989 | 542 | 447 |
+
+- **The list is one ranking, sorted by contributions descending, with anonymous
+  entries interleaved** -- pydantic's first anonymous entry is at index 40 of page
+  one, between two linked users with the same count. They are not appended after
+  the linked accounts. Entry `type` is `User`, `Bot` or `Anonymous`; anonymous
+  entries carry only `contributions`, `email`, `name`, `type`.
+- **The documented "first 500 emails are linked" cutoff did not show up**: both
+  repositories have fewer than 500 linked entries and hundreds of anonymous ones.
+  "Anonymous" means GitHub could not match the commit email to an account, not
+  "ranked below 500", so the UI must not claim the latter.
+- **ETags work and a conditional request returns 304** -- but only per page. A new
+  contributor with one commit lands on the *last* page and page one is unchanged,
+  so "page one was 304" does not mean "the list is unchanged". A snapshot must
+  read every page conditionally, and only all-304 means no change.
+- **Empty repository: `204 No Content`, zero-byte body** (observed on an empty
+  private repository of ours). `RestFetcher.get` called `.json()` on every 2xx, so
+  this would have raised.
+- **Too large** (`torvalds/linux`): `403` with `"The history or contributor list is
+  too large to list contributors for this repository via the API."`, no
+  `Retry-After`, budget remaining. `classify()` therefore calls it a permanent
+  `forbidden` and does **not** retry -- but it raises a generic `GithubError`,
+  which would fail the entire sync run over one optional resource.
+- **`/languages`**: bytes per language, ETag present; an empty repository returns
+  `200 {}`.
+
 ## What was not tested
 
 - **Secondary rate limits and `Retry-After`.** Triggering these means deliberately

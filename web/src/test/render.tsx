@@ -18,6 +18,8 @@ interface RouteResponses {
   addRepository?: Response | (() => Response)
   sync?: Response | (() => Response)
   metrics?: Response | (() => Response)
+  overview?: Response | (() => Response)
+  contributors?: Response | (() => Response)
 }
 
 function pick(value: Response | (() => Response) | undefined, fallback: Response): Response {
@@ -39,6 +41,12 @@ export function mockApi(routes: RouteResponses) {
     calls.push(`${init?.method ?? 'GET'} ${url}`)
     if (url.includes('/api/me')) {
       return pick(routes.me, new Response('', { status: 401 }))
+    }
+    if (url.includes('/overview')) {
+      return pick(routes.overview, new Response(JSON.stringify(OVERVIEW)))
+    }
+    if (url.includes('/contributors')) {
+      return pick(routes.contributors, new Response(JSON.stringify(CONTRIBUTORS)))
     }
     if (url.includes('/metrics')) {
       return pick(routes.metrics, new Response(JSON.stringify(METRICS_REPORT)))
@@ -140,4 +148,96 @@ export const METRICS_REPORT = {
       share: { n: 100, value: 0.62, suppressed: false },
     },
   ],
+}
+
+export const OVERVIEW = {
+  summary: {
+    owner: 'pydantic',
+    name: 'pydantic',
+    description: 'Data validation using Python type hints',
+    homepage: 'https://docs.pydantic.dev',
+    stars: 25000,
+    forks: 2200,
+    watchers: 140,
+    open_issues_and_prs: 480,
+    license_spdx: 'MIT',
+    topics: ['python', 'validation'],
+    archived: false,
+    primary_language: 'Python',
+    github_created_at: '2017-05-03T21:23:58Z',
+    pushed_at: '2026-08-30T10:00:00Z',
+    last_synced_at: '2026-08-31T12:00:00Z' as string | null,
+  },
+  languages: {
+    items: [
+      { language: 'Python', bytes: 9700, share: 0.97 },
+      { language: 'Rust', bytes: 250, share: 0.025 },
+      { language: 'Makefile', bytes: 50, share: 0.005 },
+    ],
+    total_bytes: 10000,
+    unavailable: null as string | null,
+  },
+}
+
+const person = (
+  login: string,
+  commits: number,
+  opened: number,
+  merged: number,
+  reviews: number
+) => ({
+  login,
+  avatar_url: null,
+  email_only: false,
+  commits,
+  prs_opened: opened,
+  prs_merged: merged,
+  reviews,
+})
+
+export const CONTRIBUTORS = {
+  since: '2026-06-02T00:00:00Z',
+  until: '2026-08-31T00:00:00Z',
+  all_time: {
+    items: [
+      {
+        position: 1,
+        login: 'samuelcolvin',
+        name: null,
+        avatar_url: null,
+        anonymous: false,
+        is_bot: false,
+        contributions: 1800,
+      },
+      {
+        position: 2,
+        login: null,
+        name: 'Ann Example',
+        avatar_url: null,
+        anonymous: true,
+        is_bot: false,
+        contributions: 6,
+      },
+      {
+        position: 3,
+        login: 'dependabot[bot]',
+        name: null,
+        avatar_url: null,
+        anonymous: false,
+        is_bot: true,
+        contributions: 5,
+      },
+    ],
+    total: 3,
+    anonymous_count: 1,
+    unavailable: null as string | null,
+  },
+  window: {
+    people: [
+      person('alice', 10, 3, 2, 8),
+      person('bob', 1, 0, 0, 2),
+      ...Array.from({ length: 28 }, (_, i) => person(`dev${i + 1}`, 1, 0, 0, 0)),
+    ],
+    bot_activity: { commits: 9, prs_opened: 3, prs_merged: 3, reviews: 0 },
+  },
 }

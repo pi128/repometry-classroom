@@ -20,6 +20,7 @@ from app.github.cache import EtagStore, url_cache_key
 from app.github.errors import (
     GithubError,
     RateLimitExceededError,
+    ResourceTooLargeError,
     RetriesExhaustedError,
     TokenRevokedError,
 )
@@ -380,3 +381,97 @@ async def test_the_link_header_is_available_for_pagination(
         result = await fetcher.get("/x")
 
     assert result.link == link
+
+
+@respx.mock
+async def test_a_204_is_an_empty_answer_not_a_crash(db_session: AsyncSession) -> None:
+    """GitHub answers /contributors on an empty repository with 204 and no body."""
+    repo = await make_repo(db_session)
+    respx.get("https://api.github.com/repos/encode/httpx/contributors").mock(
+        return_value=httpx.Response(204, headers=limit_headers())
+    )
+    async with httpx.AsyncClient() as http:
+        fetcher = RestFetcher(
+            http=http,
+            token="t",
+            budget=RateLimitBudget(floor=500),
+            store=EtagStore(db_session, repo.id),
+        )
+        result = await fetcher.get("/repos/encode/httpx/contributors")
+    assert result.status_code == 204
+    assert result.payload is None
+    assert result.not_modified is False
+
+
+@respx.mock
+async def test_too_large_is_its_own_error_and_is_not_retried(db_session: AsyncSession) -> None:
+    repo = await make_repo(db_session)
+    sleeper = RecordingSleeper()
+    route = respx.get("https://api.github.com/repos/torvalds/linux/contributors").mock(
+        return_value=httpx.Response(
+            403,
+            json={
+                "message": "The history or contributor list is too large to list "
+                "contributors for this repository via the API."
+            },
+            headers=limit_headers(4975),
+        )
+    )
+    async with httpx.AsyncClient() as http:
+        fetcher = RestFetcher(
+            http=http,
+            token="t",
+            budget=RateLimitBudget(floor=500),
+            store=EtagStore(db_session, repo.id),
+            sleeper=sleeper,
+        )
+        with pytest.raises(ResourceTooLargeError):
+            await fetcher.get("/repos/torvalds/linux/contributors")
+    assert route.call_count == 1
+    assert sleeper.slept == []
+
+
+@respx.mock
+async def test_a_secondary_rate_limit_403_is_still_retried(db_session: AsyncSession) -> None:
+    """The regression the too-large check could cause: every 403 is not 'too large'."""
+    repo = await make_repo(db_session)
+    sleeper = RecordingSleeper()
+    route = respx.get("https://api.github.com/x").mock(
+        side_effect=[
+            httpx.Response(
+                403,
+                json={"message": "You have exceeded a secondary rate limit."},
+                headers=limit_headers(4900),
+            ),
+            httpx.Response(200, json={"ok": True}, headers=limit_headers(4899)),
+        ]
+    )
+    async with httpx.AsyncClient() as http:
+        fetcher = RestFetcher(
+            http=http,
+            token="t",
+            budget=RateLimitBudget(floor=500),
+            store=EtagStore(db_session, repo.id),
+            sleeper=sleeper,
+        )
+        result = await fetcher.get("/x")
+    assert result.payload == {"ok": True}
+    assert route.call_count == 2
+
+
+@respx.mock
+async def test_an_unconditional_read_sends_no_etag_but_stores_the_new_one(
+    db_session: AsyncSession,
+) -> None:
+    repo = await make_repo(db_session)
+    store = EtagStore(db_session, repo.id)
+    url = "https://api.github.com/repos/encode/httpx/contributors"
+    await store.remember(url_cache_key(url), WEAK)
+    route = respx.get(url).mock(
+        return_value=httpx.Response(200, json=[], headers={"etag": STRONG, **limit_headers()})
+    )
+    async with httpx.AsyncClient() as http:
+        fetcher = RestFetcher(http=http, token="t", budget=RateLimitBudget(floor=500), store=store)
+        await fetcher.get("/repos/encode/httpx/contributors", conditional=False)
+    assert "if-none-match" not in route.calls[0].request.headers
+    assert await store.get(url_cache_key(url)) == STRONG
