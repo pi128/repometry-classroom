@@ -1,12 +1,13 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { refreshDashboard } from '../hooks/refresh'
 import { useState } from 'react'
 
 import { useHub } from '../hooks/useActivity'
+import { usePrefetchRepository } from '../hooks/usePrefetchRepository'
+import { useRepositories } from '../hooks/useRepositories'
 import type { HubRepository } from '../lib/api'
 import { WINDOW_CHOICES } from '../lib/metrics'
 import { stagger, useCountUp } from '../lib/motion'
 import { formatDuration } from '../lib/time'
+import { HubSkeleton } from './Placeholders'
 
 /**
  * The management hub: every repository the user tracks, rolled up for one
@@ -14,9 +15,11 @@ import { formatDuration } from '../lib/time'
  * each repository's own page, so the two never disagree.
  */
 export default function HubOverview() {
-  const client = useQueryClient()
   const [days, setDays] = useState<number>(90)
   const { data, isError, error } = useHub(days)
+  // Sized from the repository list when it has arrived (the two load together),
+  // so the placeholder table has as many rows as the real one will.
+  const repositories = useRepositories().data
 
   if (isError) {
     return (
@@ -25,7 +28,12 @@ export default function HubOverview() {
       </p>
     )
   }
-  if (!data || data.totals.repositories === 0) return null
+  if (!data) {
+    if (repositories?.length === 0) return null
+    const synced = repositories?.filter((r) => r.last_synced_at !== null).length
+    return <HubSkeleton rows={synced ?? 5} />
+  }
+  if (data.totals.repositories === 0) return null
 
   const t = data.totals
   const tiles = [
@@ -42,13 +50,6 @@ export default function HubOverview() {
 
   return (
     <section aria-label="Across your repositories" className="space-y-4">
-      <button
-        type="button"
-        className="btn-glass px-4 py-2 text-sm"
-        onClick={() => void refreshDashboard(client)}
-      >
-        Refresh data
-      </button>
       <div className="enter flex flex-wrap items-end justify-between gap-3" style={stagger(1)}>
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Across your repositories</h2>
@@ -141,12 +142,18 @@ function Row({
   maxPrs: number
   maxCommits: number
 }) {
+  const prefetch = usePrefetchRepository()
   const time = (f: HubRepository['cycle_time']) =>
     f.median === null ? <span className="text-stone-400">n/a</span> : formatDuration(f.median)
   return (
     <tr className="enter border-t border-stone-900/5 hover:bg-white/40" style={stagger(9 + index)}>
       <td className="px-3 py-2.5">
-        <a href={`?repo=${repo.id}`} className="font-medium text-stone-900 hover:underline">
+        <a
+          href={`?repo=${repo.id}`}
+          onPointerEnter={() => prefetch(repo.id)}
+          onFocus={() => prefetch(repo.id)}
+          className="font-medium text-stone-900 hover:underline"
+        >
           {repo.owner}/{repo.name}
         </a>
       </td>

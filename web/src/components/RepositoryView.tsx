@@ -1,19 +1,20 @@
 import { isAccessDenied } from '../hooks/protectedData'
-import { useQueryClient } from '@tanstack/react-query'
-import { refreshDashboard } from '../hooks/refresh'
-import { useSyncHistory, useSyncRepository } from '../hooks/useRepositories'
 import { useState } from 'react'
 
 import { useOverview } from '../hooks/useOverview'
+import { useSyncHistory, useSyncOnOpen } from '../hooks/useRepositories'
+import { DEFAULT_DAYS } from '../hooks/usePrefetchRepository'
 import { ApiError } from '../lib/api'
 import { WINDOW_CHOICES } from '../lib/metrics'
-import { stagger } from '../lib/motion'
+import { timeAgo } from '../lib/time'
+import { stagger, useAfterFirstPaint } from '../lib/motion'
 import LanguageBar from './LanguageBar'
 import ActivityPanels from './ActivityPanels'
 import ContributorsPanel from './ContributorsPanel'
 import DeliveryDashboard from './DeliveryDashboard'
 import MetricsView from './MetricsView'
 import RepoSummary from './RepoSummary'
+import { SummarySkeleton } from './Placeholders'
 
 /**
  * One repository: what it is (window-independent), then what happened in the
@@ -21,57 +22,45 @@ import RepoSummary from './RepoSummary'
  * failing never blanks the others (SRS 3.2.7).
  */
 export default function RepositoryView({ repositoryId }: { repositoryId: number }) {
-  const [days, setDays] = useState<number>(90)
+  const [days, setDays] = useState<number>(DEFAULT_DAYS)
   const overview = useOverview(repositoryId)
-  const client = useQueryClient()
-  const sync = useSyncRepository()
+  // The last saved run, so a failed or partial sync is still reported after a
+  // reload. Hidden when access is denied, so a 404 page shows no stale status.
   const history = useSyncHistory(repositoryId)
-  const saved = history.data?.[0]
-  const run = isAccessDenied(history.error)
-    ? undefined
-    : saved && (!sync.data || saved.id >= sync.data.id)
-      ? saved
-      : sync.data
+  const saved = isAccessDenied(history.error) ? undefined : history.data?.[0]
+  // Everything below the dashboard is off screen when the page opens; build it a frame later.
+  const below = useAfterFirstPaint()
 
   return (
     <div id="overview" className="scroll-mt-24 space-y-8">
-      <a href="/" className="btn-glass px-4 py-1.5 text-sm">
-        &larr; All repositories
-      </a>
-
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className="btn-glass px-4 py-2 text-sm"
-          onClick={() => void refreshDashboard(client)}
-        >
-          Refresh data
-        </button>
-        <button
-          type="button"
-          className="btn-accent px-4 py-2 text-sm"
-          disabled={sync.isPending}
-          onClick={() => sync.mutate(repositoryId)}
-        >
-          {sync.isPending ? 'Syncing…' : 'Sync now'}
-        </button>
-        <p className="w-full text-xs text-stone-500">
-          Refresh reads saved data. Sync now reads GitHub.
-        </p>
-        {sync.isError && <p role="alert">{sync.error.message}</p>}
-        {run?.status === 'failed' && <p role="alert">Last sync failed: {run.error}</p>}
-        {run?.status === 'succeeded' && (run.stats.truncated?.length ?? 0) > 0 && (
-          <p role="status" className="w-full text-sm text-amber-900">
-            Partial read: some history was not read because a limit was reached.
-          </p>
-        )}
-        {history.isError && <p role="alert">Could not load the latest sync status.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <a href="/" className="btn-glass px-4 py-1.5 text-sm">
+          &larr; All repositories
+        </a>
+        <SyncStatus repositoryId={repositoryId} />
       </div>
 
-      {overview.isPending && (
-        <p role="status" className="text-stone-600">
-          Loading repository…
+      {saved?.status === 'failed' && (
+        <p role="alert" className="glass px-5 py-3 text-sm text-red-800">
+          Last sync failed: {saved.error}
         </p>
+      )}
+      {saved?.status === 'succeeded' && (saved.stats.truncated?.length ?? 0) > 0 && (
+        <p role="status" className="text-sm text-amber-900">
+          Partial read: some history was not read because a limit was reached.
+        </p>
+      )}
+      {history.isError && !isAccessDenied(history.error) && (
+        <p role="alert">Could not load the latest sync status.</p>
+      )}
+
+      {overview.isPending && (
+        <>
+          <p role="status" className="sr-only">
+            Loading repository…
+          </p>
+          <SummarySkeleton />
+        </>
       )}
       {overview.isError && (
         <p role="alert" className="glass px-5 py-3 text-sm text-red-800">
@@ -113,16 +102,71 @@ export default function RepositoryView({ repositoryId }: { repositoryId: number 
 
       <DeliveryDashboard repositoryId={repositoryId} days={days} />
 
-      <div id="activity" className="scroll-mt-24">
-        <ActivityPanels repositoryId={repositoryId} days={days} />
-      </div>
+      {below ? (
+        <>
+          <div id="activity" className="scroll-mt-24">
+            <ActivityPanels repositoryId={repositoryId} days={days} />
+          </div>
 
-      <ContributorsPanel repositoryId={repositoryId} days={days} />
+          <ContributorsPanel repositoryId={repositoryId} days={days} />
 
-      <div id="all-metrics" className="scroll-mt-24">
-        <h2 className="mb-4 text-xl font-semibold tracking-tight">All seven metrics</h2>
-        <MetricsView repositoryId={repositoryId} days={days} />
-      </div>
+          <div id="all-metrics" className="scroll-mt-24">
+            <h2 className="mb-4 text-xl font-semibold tracking-tight">All seven metrics</h2>
+            <MetricsView repositoryId={repositoryId} days={days} />
+          </div>
+        </>
+      ) : (
+        // Holds the page's height for the one frame before these sections exist,
+        // so the scrollbar does not jump.
+        <div aria-hidden="true" className="min-h-screen" />
+      )}
     </div>
+  )
+}
+
+/**
+ * Opening the page syncs it; this line says what that sync is doing. Quiet on
+ * purpose: the stored data is already on screen, so a sync in progress is
+ * news, not a blocker.
+ */
+function SyncStatus({ repositoryId }: { repositoryId: number }) {
+  const { repository, sync } = useSyncOnOpen(repositoryId)
+  if (!repository) return null
+
+  const alreadyRunning = sync.error instanceof ApiError && sync.error.status === 409
+  const signedOut = sync.error instanceof ApiError && sync.error.status === 401
+  const failed = sync.data?.status === 'failed' || (sync.isError && !alreadyRunning)
+  const last = repository.last_synced_at
+  const ago = last ? timeAgo(last).toLowerCase() : null
+  const text =
+    sync.isPending || alreadyRunning
+      ? 'Checking GitHub for updates…'
+      : signedOut
+        ? 'Sign in again to sync with GitHub.'
+        : failed
+          ? `Could not sync with GitHub just now.${ago ? ` Showing data from ${ago}.` : ''}`
+          : (sync.data?.stats.truncated?.length ?? 0) > 0
+            ? 'Synced, but only part of the history was read (a page limit was reached).'
+            : ago
+              ? `Up to date with GitHub · synced ${ago}`
+              : 'Checking GitHub for updates…'
+
+  return (
+    <p
+      role="status"
+      className={`flex items-center gap-2 text-sm ${failed ? 'text-amber-800' : 'text-stone-600'}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`h-1.5 w-1.5 rounded-full ${
+          sync.isPending || alreadyRunning
+            ? 'animate-pulse bg-violet-500'
+            : failed
+              ? 'bg-amber-500'
+              : 'bg-emerald-500'
+        }`}
+      />
+      {text}
+    </p>
   )
 }

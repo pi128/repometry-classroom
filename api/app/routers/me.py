@@ -21,9 +21,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.cookies import clear_session_cookie
 from app.auth.dependencies import RequiredSession
 from app.auth.github import GithubError, TokenRevokedError, fetch_viewer
-from app.auth.revocation import revoke_local_access
+from app.auth.revocation import (
+    NoUsableTokenError,
+    TokenRefreshFailedError,
+    resolve_token,
+    revoke_local_access,
+)
 from app.config import Settings, get_settings
-from app.crypto import TokenDecryptionError, decrypt_token
 from app.db import get_session
 from app.services.actors import upsert_actor
 
@@ -79,14 +83,15 @@ async def refresh(
     """
     user = session.user
 
-    if user.access_token_encrypted is None:
-        # Access was already revoked and this session outlived the cleanup.
-        raise _signed_out(response, settings)
-
     try:
-        token = decrypt_token(user.access_token_encrypted)
-    except TokenDecryptionError:
-        await revoke_local_access(db, user, reason="undecryptable_token")
+        token = await resolve_token(db, user, settings=settings)
+    except TokenRefreshFailedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub could not be reached. Your session is unaffected.",
+        ) from exc
+    except NoUsableTokenError:
+        # Already revoked, undecryptable, or the refresh token was refused.
         raise _signed_out(response, settings) from None
 
     try:

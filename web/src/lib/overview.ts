@@ -24,7 +24,7 @@ export function formatCount(n: number | null): string {
 }
 
 export const UNAVAILABLE_TEXT: Record<Unavailable, string> = {
-  not_synced: 'Not synced yet. Sync this repository to see it.',
+  not_synced: 'Not synced yet. Its first sync is running; this fills in when it finishes.',
   empty_repository: 'This repository is empty.',
   too_large: 'Too many contributors for GitHub to list.',
   none_detected: 'GitHub detected no programming language in this repository.',

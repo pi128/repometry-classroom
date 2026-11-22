@@ -3,6 +3,7 @@ import { refreshOptions } from './refresh'
 import { useQuery } from '@tanstack/react-query'
 
 import { fetchActivity, fetchHub } from '../lib/api'
+import { REPOSITORY_DATA_FRESH_MS } from './usePrefetchRepository'
 
 export function useActivity(id: number, days: number) {
   return protectedData(
@@ -12,6 +13,7 @@ export function useActivity(id: number, days: number) {
       queryFn: ({ signal }) => fetchActivity(id, days, undefined, signal),
       placeholderData: permittedPreviousData,
       retry: false,
+      staleTime: REPOSITORY_DATA_FRESH_MS,
     })
   )
 }
@@ -24,6 +26,7 @@ export function useHub(days: number) {
       queryFn: ({ signal }) => fetchHub(days, undefined, signal),
       placeholderData: permittedPreviousData,
       retry: false,
+      staleTime: REPOSITORY_DATA_FRESH_MS,
     })
   )
 }

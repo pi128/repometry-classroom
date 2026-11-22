@@ -158,7 +158,11 @@ async def get_overview(
         languages=LanguagesOut(
             items=[
                 # Computed here so the bar and the legend cannot disagree.
-                LanguageOut(language=r.language, bytes=r.bytes, share=round(r.bytes / total, 4))
+                LanguageOut(
+                    language=r.language,
+                    bytes=r.bytes,
+                    share=round(r.bytes / total, 4) if total else 0.0,
+                )
                 for r in rows
             ],
             total_bytes=total,

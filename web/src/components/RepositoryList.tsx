@@ -1,5 +1,6 @@
 import { useRepositories } from '../hooks/useRepositories'
 import { stagger } from '../lib/motion'
+import { RepositoryListSkeleton } from './Placeholders'
 import RepositoryRow from './RepositoryRow'
 
 export default function RepositoryList() {
@@ -7,9 +8,12 @@ export default function RepositoryList() {
 
   if (isPending) {
     return (
-      <p role="status" className="text-stone-600">
-        Loading your repositories…
-      </p>
+      <>
+        <p role="status" className="sr-only">
+          Loading your repositories…
+        </p>
+        <RepositoryListSkeleton />
+      </>
     )
   }
 

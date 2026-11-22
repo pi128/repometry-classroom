@@ -1,9 +1,15 @@
-import userEvent from '@testing-library/user-event'
 import { screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from '../App'
-import { OVERVIEW, SIGNED_IN, SYNC_RUN, mockApi, renderWithClient } from '../test/render'
+import {
+  OVERVIEW,
+  REPOSITORY,
+  SIGNED_IN,
+  SYNC_RUN,
+  mockApi,
+  renderWithClient,
+} from '../test/render'
 
 const signedIn = () => new Response(JSON.stringify(SIGNED_IN))
 
@@ -104,15 +110,16 @@ describe('independent sections', () => {
 })
 
 describe('detail sync completeness', () => {
-  it('warns immediately after a truncated manual sync', async () => {
+  it('warns right after the sync that opening the page starts reads only part of the history', async () => {
     open()
     mockApi({
       me: signedIn,
+      repositories: () => new Response(JSON.stringify([REPOSITORY])),
       sync: () => new Response(JSON.stringify({ ...SYNC_RUN, stats: { truncated: ['page cap'] } })),
     })
     renderWithClient(<App />)
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Sync now' }))
-    expect(await screen.findByText(/Partial read:/)).toBeInTheDocument()
+    expect(await screen.findByText(/only part of the history was read/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /sync now/i })).not.toBeInTheDocument()
   })
 
   it.each(['partial', 'failed'])('restores %s latest sync on detail reload', async (status) => {

@@ -15,12 +15,13 @@ import respx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.config import get_settings
 from app.crypto import encrypt_token
 from app.db import get_engine
 from app.github.budget import REST
 from app.github.deps import get_budget_registry
 from app.models import GithubActor, Repository, User
-from app.scheduler import sync_due_repositories
+from app.scheduler import build_scheduler, sync_due_repositories, sync_one_repository
 from tests.github_mocks import mock_quiet_resources
 
 TOKEN = "gho_16C7e42F292c6912E7710c838347Ae178B4a"
@@ -288,3 +289,62 @@ async def test_scheduler_cancellation_propagates(
         await sync_due_repositories(
             sessionmaker=db_sessionmaker, engine=get_engine(), http=object()
         )
+
+
+@respx.mock
+async def test_one_repository_can_be_synced_on_its_own(
+    db_session: AsyncSession, db_sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """What adding a repository uses, so its first sync needs no button."""
+    mock_quiet_resources()
+    user = await make_user(db_session, "octocat")
+    repository = await make_repo(db_session, "encode", "httpx", "R_1", user)
+    await make_repo(db_session, "encode", "other", "R_2", user)
+    await db_session.commit()
+    respx.get("https://api.github.com/repos/encode/httpx").mock(
+        return_value=httpx.Response(
+            200, json=repo_payload("encode", "httpx", "R_1"), headers=limits()
+        )
+    )
+
+    async with httpx.AsyncClient() as http:
+        ran = await sync_one_repository(
+            repository.id,
+            sessionmaker=db_sessionmaker,
+            engine=get_engine(),
+            http=http,
+            trigger="initial",
+        )
+
+    assert ran is True
+    rows = (await db_session.execute(text("SELECT repository_id, trigger FROM sync_runs"))).all()
+    assert [tuple(r) for r in rows] == [(repository.id, "initial")]
+
+
+async def test_a_missing_repository_is_not_an_error(
+    db_sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    async with httpx.AsyncClient() as http:
+        ran = await sync_one_repository(
+            999_999,
+            sessionmaker=db_sessionmaker,
+            engine=get_engine(),
+            http=http,
+            trigger="initial",
+        )
+    assert ran is False
+
+
+async def test_the_first_scheduled_sync_runs_at_startup_not_an_interval_later(
+    db_sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    scheduler = build_scheduler(
+        settings=get_settings(), sessionmaker=db_sessionmaker, engine=get_engine(), http=None
+    )
+    scheduler.start(paused=True)
+    try:
+        job = scheduler.get_job("sync_due_repositories")
+        assert job is not None
+        assert job.next_run_time <= datetime.now(UTC) + timedelta(seconds=5)
+    finally:
+        scheduler.shutdown(wait=False)

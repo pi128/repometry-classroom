@@ -30,11 +30,25 @@ describe('metrics view', () => {
     renderWithClient(<App />)
 
     expect(await screen.findByRole('heading', { name: 'pydantic/pydantic' })).toBeInTheDocument()
-    expect(screen.getAllByRole('article')).toHaveLength(7)
+    // The metric cards sit below the fold and are built a frame after the page opens.
+    expect(await screen.findAllByRole('article')).toHaveLength(7)
     const cycle = screen.getByRole('article', { name: /pr cycle time/i })
     expect(within(cycle).getByText('2.0 h')).toBeInTheDocument()
     expect(within(cycle).getByText(/typical of 100 merged pull requests/)).toBeInTheDocument()
     expect(within(cycle).getByText(/3 closed without merging/)).toBeInTheDocument()
+  })
+
+  it('asks for the metrics once, though two sections show them', async () => {
+    // The dashboard and the "All seven metrics" section share one query. The
+    // second mounts a frame later; it must reuse the first answer, not refetch.
+    openMetrics()
+    const fetchSpy = mockApi({ me: signedIn }).fetchMock
+    renderWithClient(<App />)
+
+    expect(await screen.findAllByRole('article')).toHaveLength(7)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const metricCalls = fetchSpy.mock.calls.filter(([input]) => String(input).includes('/metrics'))
+    expect(metricCalls).toHaveLength(1)
   })
 
   it('says "not enough data" instead of a number when suppressed', async () => {
@@ -101,6 +115,7 @@ describe('metrics view', () => {
     renderWithClient(<App />)
 
     await screen.findByRole('heading', { name: 'pydantic/pydantic' })
+    await screen.findAllByRole('article')
     await user.click(screen.getByRole('button', { name: '30 days' }))
 
     expect(screen.getByRole('heading', { name: 'pydantic/pydantic' })).toBeInTheDocument()

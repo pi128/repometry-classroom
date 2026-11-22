@@ -30,6 +30,13 @@ class User(Base):
     # identity and history survive and they can simply sign in again.
     access_token_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
 
+    # Only set when the OAuth App issues expiring tokens: the access token then
+    # lasts eight hours, and this (also Fernet ciphertext) buys the next one.
+    refresh_token_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    access_token_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+
     # The scopes GitHub actually granted, which is not necessarily what we asked
     # for. Worth storing so a permission problem reads as a permission problem.
     token_scopes: Mapped[str | None] = mapped_column(String(512), default=None)

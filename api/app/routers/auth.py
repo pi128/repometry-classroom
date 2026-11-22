@@ -35,10 +35,11 @@ from app.auth.cookies import (
 from app.auth.github import GithubError, exchange_code, fetch_viewer
 from app.auth.pkce import challenge_for_verifier, verifier_for_transaction
 from app.auth.ratelimit import enforce_rate_limit
+from app.auth.revocation import store_token
 from app.auth.sessions import create_session, end_session
 from app.auth.state import consume_pending_auth, create_pending_auth, purge_expired
 from app.config import Settings, get_settings
-from app.crypto import ConfigurationError, encrypt_token
+from app.crypto import ConfigurationError
 from app.db import get_session
 from app.models import User
 from app.services.actors import upsert_actor
@@ -177,7 +178,7 @@ async def callback(
         user = User(github_actor_id=actor.id)
         session.add(user)
 
-    user.access_token_encrypted = encrypt_token(token.access_token)
+    store_token(user, token)
     user.token_scopes = token.scope
     user.last_login_at = datetime.now(UTC)
     await session.flush()

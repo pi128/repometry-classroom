@@ -197,26 +197,27 @@ body::after {
 }
 
 /*
- * Loading in. Panels rise and un-blur into place, staggered by `--i` (set inline
- * to the panel's position). Fill mode is `backwards`, not `both`: a held end
- * frame would override the hover lift's transform for good.
+ * Loading in. Panels fade and rise into place, staggered by `--i` (set inline
+ * to the panel's position). Only opacity and transform animate: the browser
+ * runs those on the compositor. An animated `filter: blur()` on panels that
+ * already carry a backdrop blur re-rendered every glass layer on every frame,
+ * which is what made loading stutter. Fill mode is `backwards`, not `both`: a
+ * held end frame would override the hover lift's transform for good.
  */
 @keyframes enter {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.985);
-    filter: blur(6px);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
     transform: none;
-    filter: none;
   }
 }
 
 @utility enter {
-  animation: enter 650ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 70ms);
+  animation: enter 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 55ms);
 }
 
 /* Bars that fill from the left: the language bar. */

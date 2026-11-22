@@ -12,6 +12,7 @@ import { fetchHealth } from './lib/api'
 import { COURSE, TEAM } from './lib/credits'
 import ThemeProvider from './components/ThemeProvider'
 import { stagger } from './lib/motion'
+import { useInAppLinks, useRepoParam } from './lib/navigation'
 import { useTheme } from './lib/theme'
 
 /**
@@ -32,12 +33,12 @@ export default function App() {
 
 function Shell() {
   const { data: me, isPending, isError, error } = useMe()
-  const repoParam = new URLSearchParams(window.location.search).get('repo')
-  const metricsFor = repoParam !== null && /^\d+$/.test(repoParam) ? Number(repoParam) : null
+  const metricsFor = useRepoParam()
+  useInAppLinks()
 
   return (
     <div className="mx-auto flex min-h-screen max-w-[1440px] gap-6 p-4 text-stone-900 sm:p-6">
-      <Sidebar signedIn={Boolean(me)} repoOpen={metricsFor !== null} />
+      <Sidebar signedIn={Boolean(me) || isPending} repoOpen={metricsFor !== null} />
 
       <div className="min-w-0 flex-1">
         <div className="page-fade sticky top-0 z-10 -mx-2 -mt-4 px-2 pt-4 pb-3 sm:-mt-6 sm:pt-6">
@@ -64,7 +65,7 @@ function Shell() {
           <AuthNotice />
 
           {isPending && (
-            <p role="status" className="text-stone-600">
+            <p role="status" className="sr-only">
               Checking your session…
             </p>
           )}
@@ -93,6 +94,7 @@ function Shell() {
                 <div className="space-y-6">
                   <AddRepository />
                   <p className="px-2 text-xs leading-relaxed text-stone-600">
+                    Repositories sync on their own: right after you add one, then every hour.
                     Syncing reads pull requests, reviews, issues, and commits into this
                     application&rsquo;s own database. Open a repository&rsquo;s metrics to see what
                     they say.
