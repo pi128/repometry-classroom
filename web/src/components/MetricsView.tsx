@@ -33,13 +33,12 @@ export default function MetricsView({
       {data && (
         <>
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {data.metrics.map((metric) => (
-              <MetricCard key={metric.key} metric={metric} />
+            {data.metrics.map((metric, i) => (
+              <MetricCard key={metric.key} metric={metric} index={i} />
             ))}
           </div>
           <p className="px-2 text-xs text-stone-600">
-            Medians and 75th percentiles; figures from fewer than five items are not shown. Bots are
-            excluded. See docs/metrics.md for every rule.
+            Typical values are medians. Bots are excluded.
           </p>
         </>
       )}

@@ -231,12 +231,14 @@ docs/    architecture, metric definitions, test plan, decision records
 
 ## Team
 
-- Ramon Mandujano
-- Mikkel Welch
-- Jesus Orellanes
-- James Widner
+| Name | Role |
+|---|---|
+| Ramon Mandujano | Team Leader / Developer |
+| Mikkel Welch | Developer / Testing |
+| Jesus Orellanes | Developer / Documentation |
+| James Widner | Developer / Analysis |
 
-Individual technical responsibilities will be finalized after the team reviews member strengths, interests, and project requirements.
+Kennesaw State University, CS 4850-02 Senior Project, Fall 2026.
 
 ## Development Workflow
 

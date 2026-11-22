@@ -1,21 +1,27 @@
 @import 'tailwindcss';
 
 /*
- * Glass theme.
+ * iOS glass theme.
  *
- * Frosted panels over a warm, blurred room. The backdrop is drawn in CSS rather
- * than shipped as a photo: no asset to license, nothing to load before the first
- * paint, and it still reads as "out of focus interior" once the panels blur it.
+ * Frosted white panels over a lavender backdrop seen through fluted glass. The
+ * backdrop is CSS, not a photo. Colour is semantic on the panels: green is
+ * better, red is worse, violet is action and selection.
  */
 
 :root {
-  --ink: #1c1917;
-  --ink-soft: #57534e;
-  --ink-faint: #78716c;
-  --glass: rgb(255 255 255 / 0.38);
-  --glass-strong: rgb(255 255 255 / 0.55);
-  --glass-edge: rgb(255 255 255 / 0.6);
-  --glass-shadow: 0 10px 40px -12px rgb(68 44 22 / 0.28);
+  --ink: #1f2937;
+  --ink-soft: #4b5563;
+  --ink-faint: #94a3b8;
+  --page: #eef1f5;
+  --accent: #14b8a6;
+  --accent-soft: #2dd4bf;
+  --accent-deep: #0d9488;
+  --up: #22c55e;
+  --down: #ef4444;
+  --glass: rgb(255 255 255 / 0.72);
+  --glass-strong: rgb(255 255 255 / 0.85);
+  --glass-edge: rgb(255 255 255 / 0.95);
+  --glass-shadow: 0 14px 40px -18px rgb(100 116 139 / 0.35);
   font-family:
     ui-sans-serif,
     -apple-system,
@@ -38,46 +44,80 @@ body {
   overflow-x: clip;
   margin: 0;
   min-height: 100vh;
-  background-color: #d9cbb8;
+  background-color: #eef1f5;
 }
 
-/* The room: warm wall, timber slats, a lamp glow, and a dark corner. */
+/* Behind the sticky top bar: content scrolls away under a fade of the page colour. */
+@utility page-fade {
+  background: linear-gradient(to bottom, var(--page) 70%, transparent);
+}
+
+/* Milky light: pale grey with faint pastel glows, like frosted glass in daylight. */
 body::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -2;
   background:
-    radial-gradient(38% 46% at 18% 22%, rgb(255 236 204 / 0.95), transparent 70%),
-    radial-gradient(30% 40% at 82% 12%, rgb(150 96 52 / 0.7), transparent 70%),
-    radial-gradient(42% 50% at 70% 78%, rgb(120 78 44 / 0.55), transparent 72%),
-    radial-gradient(36% 44% at 8% 92%, rgb(60 40 26 / 0.65), transparent 70%),
-    radial-gradient(50% 60% at 50% 50%, rgb(232 216 194 / 0.9), transparent 80%),
-    repeating-linear-gradient(
-      90deg,
-      rgb(140 92 52 / 0.32) 0 46px,
-      rgb(232 210 180 / 0.2) 46px 64px,
-      rgb(110 70 38 / 0.28) 64px 118px,
-      rgb(240 222 196 / 0.18) 118px 132px
-    ),
-    linear-gradient(180deg, #cdb79c 0%, #e4d6c3 45%, #b89b7c 100%);
-  filter: blur(28px) saturate(115%);
+    radial-gradient(30% 30% at 30% 18%, rgb(251 207 232 / 0.55), transparent 70%),
+    radial-gradient(28% 30% at 70% 12%, rgb(199 210 254 / 0.6), transparent 70%),
+    radial-gradient(30% 35% at 85% 70%, rgb(153 246 228 / 0.4), transparent 70%),
+    radial-gradient(30% 30% at 15% 85%, rgb(186 230 253 / 0.45), transparent 70%),
+    linear-gradient(180deg, #f3f5f8 0%, #eceff4 100%);
+  filter: blur(20px);
 }
 
-/* A soft vignette so panels at the edges keep their contrast. */
+/* A faint scatter of glass tiles, as in the reference, kept well below the panels. */
 body::after {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: radial-gradient(120% 90% at 50% 40%, transparent 55%, rgb(40 26 14 / 0.25));
+  background-image:
+    linear-gradient(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.55)),
+    linear-gradient(rgb(199 210 254 / 0.35), rgb(199 210 254 / 0.35));
+  background-size:
+    14px 14px,
+    10px 10px;
+  background-position:
+    0 0,
+    37px 23px;
+  mask-image: radial-gradient(35% 30% at 55% 22%, black, transparent 75%);
+  -webkit-mask-image: radial-gradient(35% 30% at 55% 22%, black, transparent 75%);
+  background-repeat: space;
+  opacity: 0.6;
+}
+
+/* Light theme: the accent (written as violet in the markup) is teal. */
+:root:not([data-theme='dark']) {
+  --color-violet-50: #f0fdfa;
+  --color-violet-200: #99f6e4;
+  --color-violet-400: #2dd4bf;
+  --color-violet-500: #14b8a6;
+  --color-violet-600: #0d9488;
+  --color-violet-700: #0f766e;
+  --color-violet-800: #115e59;
+}
+
+/* Iridescent pink-to-blue, for the logo and the repository card. */
+@utility iridescent {
+  background-image: linear-gradient(
+    120deg,
+    rgb(251 207 232 / 0.75),
+    rgb(221 214 254 / 0.75) 45%,
+    rgb(186 230 253 / 0.8)
+  );
+}
+
+@utility logo-tile {
+  background: linear-gradient(135deg, #f9a8d4, #a5b4fc 50%, #67e8f9);
 }
 
 @utility glass {
   background: var(--glass);
   border: 1px solid var(--glass-edge);
-  border-radius: 1.5rem;
+  border-radius: 1.25rem;
   box-shadow:
     var(--glass-shadow),
     inset 0 1px 0 rgb(255 255 255 / 0.7);
@@ -95,26 +135,26 @@ body::after {
   -webkit-backdrop-filter: blur(26px) saturate(160%);
 }
 
-/* Dark pill: the one primary action on a screen. */
-@utility btn-dark {
+/* Violet pill: the one primary action on a screen. */
+@utility btn-accent {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
   border-radius: 9999px;
-  background: var(--ink);
-  color: #fafaf9;
-  font-weight: 500;
-  box-shadow: 0 6px 18px -6px rgb(28 25 23 / 0.55);
+  background: linear-gradient(135deg, var(--accent-soft), var(--accent-deep));
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--accent-deep) 55%, transparent);
   transition:
     transform 150ms ease,
-    background-color 150ms ease;
+    filter 150ms ease;
   &:hover:not(:disabled) {
-    background: #3a3330;
+    filter: brightness(1.06);
     transform: translateY(-1px);
   }
   &:disabled {
-    opacity: 0.4;
+    opacity: 0.45;
   }
 }
 
@@ -125,7 +165,7 @@ body::after {
   justify-content: center;
   gap: 0.375rem;
   border-radius: 9999px;
-  background: rgb(255 255 255 / 0.45);
+  background: rgb(255 255 255 / 0.65);
   border: 1px solid var(--glass-edge);
   color: var(--ink);
   font-weight: 500;
@@ -151,20 +191,193 @@ body::after {
   &:hover {
     transform: translateY(-3px);
     box-shadow:
-      0 18px 50px -14px rgb(68 44 22 / 0.35),
+      0 18px 50px -14px rgb(76 29 149 / 0.3),
       inset 0 1px 0 rgb(255 255 255 / 0.8);
   }
 }
 
+/*
+ * Loading in. Panels rise and un-blur into place, staggered by `--i` (set inline
+ * to the panel's position). Fill mode is `backwards`, not `both`: a held end
+ * frame would override the hover lift's transform for good.
+ */
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+@utility enter {
+  animation: enter 650ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+
+/* Bars that fill from the left: the language bar. */
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@utility grow-x {
+  transform-origin: left;
+  animation: grow-x 900ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: calc(250ms + var(--i, 0) * 80ms);
+}
+
+/* Placeholder panels while data loads: a soft light sweeping across. */
+@keyframes shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+@utility skeleton {
+  background-image: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgb(255 255 255 / 0.55) 50%,
+    transparent 70%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .enter,
+  .grow-x,
+  .skeleton {
+    animation: none;
+  }
   .lift,
-  .btn-dark,
+  .btn-accent,
   .btn-glass {
     transition: none;
   }
   .lift:hover,
-  .btn-dark:hover,
+  .btn-accent:hover,
   .btn-glass:hover {
     transform: none;
   }
+}
+
+/*
+ * Dark theme: deep navy, lit by blurred streaks of electric blue.
+ *
+ * Tailwind's colours are CSS variables, so the theme remaps the palette here
+ * rather than adding a `dark:` twin to every class: stone text turns pale blue-
+ * white, violet (the accent) turns blue, white surfaces turn into navy glass,
+ * and the pale -50 tints become low-light ones. Green and red keep their meaning.
+ */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #e8eefc;
+  --ink-soft: #b9c6e4;
+  --ink-faint: #7d8bb0;
+  --page: #040917;
+  --accent: #3b82f6;
+  --accent-soft: #60a5fa;
+  --accent-deep: #2563eb;
+  --glass: rgb(12 22 46 / 0.55);
+  --glass-strong: rgb(14 26 54 / 0.7);
+  --glass-edge: rgb(147 197 253 / 0.14);
+  --glass-shadow: 0 18px 50px -20px rgb(0 0 0 / 0.9);
+
+  --color-white: #1a2a4f;
+  --color-stone-900: #eef3ff;
+  --color-stone-800: #dce5fa;
+  --color-stone-700: #bfcbe6;
+  --color-stone-600: #93a2c6;
+  --color-stone-500: #7d8bb0;
+  --color-stone-400: #5a678c;
+  --color-stone-300: #34416a;
+  --color-stone-200: #253258;
+
+  --color-violet-50: #12224a;
+  --color-violet-200: #1e3a8a;
+  --color-violet-400: #60a5fa;
+  --color-violet-500: #3b82f6;
+  --color-violet-600: #2f74f0;
+  --color-violet-700: #1d4ed8;
+  --color-violet-800: #bfdbfe;
+
+  --color-red-50: #2a1426;
+  --color-amber-50: #2a2414;
+  --color-green-50: #0f2a26;
+  --color-emerald-50: #0f2a26;
+  --color-orange-50: #2a1c14;
+  --color-red-600: #f87171;
+  --color-red-800: #fca5a5;
+  --color-amber-700: #fbbf24;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
+  --color-emerald-700: #4ade80;
+  --color-orange-600: #fb923c;
+}
+
+:root[data-theme='dark'] body {
+  background-color: #040917;
+}
+
+/* Light streaks: long, soft ellipses of blue sweeping across the dark. */
+:root[data-theme='dark'] body::before {
+  background:
+    radial-gradient(18% 60% at 8% 30%, rgb(37 99 235 / 0.85), transparent 70%),
+    radial-gradient(12% 45% at 3% 55%, rgb(96 165 250 / 0.6), transparent 70%),
+    radial-gradient(40% 14% at 70% 6%, rgb(29 78 216 / 0.7), transparent 70%),
+    radial-gradient(30% 10% at 85% 14%, rgb(56 189 248 / 0.35), transparent 70%),
+    radial-gradient(35% 30% at 95% 75%, rgb(30 58 138 / 0.6), transparent 70%),
+    radial-gradient(25% 25% at 40% 100%, rgb(37 99 235 / 0.35), transparent 70%),
+    linear-gradient(115deg, transparent 30%, rgb(59 130 246 / 0.12) 45%, transparent 60%),
+    linear-gradient(180deg, #050b1d 0%, #040917 100%);
+  filter: blur(30px);
+}
+
+:root[data-theme='dark'] body::after {
+  background: radial-gradient(90% 70% at 55% 50%, transparent 40%, rgb(2 5 14 / 0.55));
+}
+
+:root[data-theme='dark'] .glass,
+:root[data-theme='dark'] .glass-strong {
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  box-shadow:
+    var(--glass-shadow),
+    inset 0 1px 0 rgb(147 197 253 / 0.08);
+}
+
+:root[data-theme='dark'] .btn-glass {
+  background: rgb(147 197 253 / 0.06);
+  border-color: rgb(147 197 253 / 0.16);
+}
+
+:root[data-theme='dark'] .btn-glass:hover:not(:disabled) {
+  background: rgb(147 197 253 / 0.14);
+}
+
+:root[data-theme='dark'] .iridescent {
+  background-image: none;
+}
+
+:root[data-theme='dark'] .logo-tile {
+  background: linear-gradient(135deg, #60a5fa, #2563eb);
+}
+
+:root[data-theme='dark'] .skeleton {
+  background-image: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgb(147 197 253 / 0.1) 50%,
+    transparent 70%
+  );
 }

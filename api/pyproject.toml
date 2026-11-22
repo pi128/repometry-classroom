@@ -1,7 +1,13 @@
 [project]
 name = "sp29-api"
 version = "0.1.0"
-description = "SP-29 GitHub Analyzer — API"
+description = "SP-29 GitHub Analyzer — API. Kennesaw State University, CS 4850-02 Senior Project, Fall 2026."
+authors = [
+    { name = "Ramon Mandujano" },
+    { name = "Mikkel Welch" },
+    { name = "Jesus Orellanes" },
+    { name = "James Widner" },
+]
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "fastapi>=0.141",

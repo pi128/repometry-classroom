@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 
 import { useAddRepository, useSuggestions } from '../hooks/useRepositories'
+import { stagger } from '../lib/motion'
 
 /**
  * Two ways to pick a repository, because our scope decides what we can offer.
@@ -25,8 +26,16 @@ export default function AddRepository() {
   const malformed = value.trim().length > 0 && value.trim().split('/').length !== 2
 
   return (
-    <section className="glass p-6">
-      <h2 className="text-base font-semibold">Add a repository</h2>
+    <section className="glass enter p-6" style={stagger(5)}>
+      <h2 className="flex items-center justify-between text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">
+        Add a repository
+        <span
+          aria-hidden="true"
+          className="flex h-7 w-7 items-center justify-center rounded-full bg-violet-600 text-lg leading-none font-normal text-[#fff] shadow-md shadow-violet-500/40"
+        >
+          +
+        </span>
+      </h2>
       <p className="mt-1 text-sm text-stone-600">
         Any public repository. We only ever read from it.
       </p>
@@ -42,12 +51,12 @@ export default function AddRepository() {
           placeholder="pydantic/pydantic"
           aria-describedby={malformed ? 'repo-hint' : undefined}
           aria-invalid={malformed || undefined}
-          className="min-w-0 flex-1 rounded-full border border-white/70 bg-white/55 px-4 py-2.5 text-sm placeholder:text-stone-500 focus:border-stone-500 focus:bg-white/80 focus:outline-none"
+          className="min-w-0 flex-1 rounded-full border border-white/70 bg-white/55 px-4 py-2.5 text-sm placeholder:text-stone-500 focus:border-violet-400 focus:bg-white/80 focus:outline-none"
         />
         <button
           type="submit"
           disabled={add.isPending || malformed || !value.trim()}
-          className="btn-dark px-5 py-2.5 text-sm"
+          className="btn-accent px-5 py-2.5 text-sm"
         >
           {add.isPending ? 'Adding…' : 'Add'}
         </button>

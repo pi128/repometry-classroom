@@ -17,12 +17,12 @@ export default function SignInPanel() {
         Sign in to get started
       </h2>
       <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-stone-700">
-        We ask GitHub for permission to read your profile — nothing else. This application never
+        We ask GitHub for permission to read your profile and nothing else. This application never
         writes to GitHub: it creates no issues, leaves no comments, and merges nothing.
       </p>
       <a
         href={signInUrl()}
-        className="btn-dark mt-8 px-6 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-700 focus-visible:ring-offset-2"
+        className="btn-accent mt-8 px-6 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-700 focus-visible:ring-offset-2"
       >
         Sign in with GitHub
       </a>

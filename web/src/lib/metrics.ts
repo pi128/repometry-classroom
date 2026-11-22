@@ -81,3 +81,63 @@ export function formatValue(unit: MetricUnit, value: number): string {
 export function toChartPoints(weekly: WeekSummary[]): { week: string; median: number | null }[] {
   return weekly.map((w) => ({ week: w.week, median: w.suppressed ? null : w.median }))
 }
+
+/** One colour per metric, so a card is recognisable at a glance and in the legend dots. */
+export const METRIC_ACCENTS: Record<MetricKey, string> = {
+  cycle_time: '#7c3aed',
+  time_to_first_review: '#3b82f6',
+  review_turnaround: '#a855f7',
+  pr_size: '#ec4899',
+  commit_frequency: '#10b981',
+  issue_lead_time: '#f97316',
+  review_participation: '#06b6d4',
+}
+
+/** Which way is good. Faster reviews and smaller PRs are better; more participation is better. */
+export const HIGHER_IS_BETTER: Record<MetricKey, boolean> = {
+  cycle_time: false,
+  time_to_first_review: false,
+  review_turnaround: false,
+  pr_size: false,
+  commit_frequency: true,
+  issue_lead_time: false,
+  review_participation: true,
+}
+
+/** Fewer shown weeks than this and a percentage swings on one noisy week. */
+export const MIN_TREND_WEEKS = 6
+
+export interface Trend {
+  /** Fractional change, e.g. -0.12 for 12% lower. */
+  change: number
+  better: boolean
+}
+
+/**
+ * Recent weeks against earlier weeks: the mean of the shown weekly medians in the
+ * second half of the window over the first half. Suppressed weeks are skipped, and
+ * with fewer than MIN_TREND_WEEKS shown weeks there is no trend to claim.
+ */
+export function trendOf(weekly: WeekSummary[], higherIsBetter: boolean): Trend | null {
+  const shown = weekly.filter((w) => !w.suppressed && w.median !== null)
+  if (shown.length < MIN_TREND_WEEKS) return null
+  const mid = Math.floor(shown.length / 2)
+  const mean = (ws: WeekSummary[]) => ws.reduce((t, w) => t + (w.median as number), 0) / ws.length
+  const before = mean(shown.slice(0, mid))
+  const after = mean(shown.slice(mid))
+  if (before === 0) return null
+  const change = (after - before) / before
+  if (Math.abs(change) < 0.005) return { change: 0, better: true }
+  return { change, better: change > 0 === higherIsBetter }
+}
+
+/** What one item in each metric's sample is, for the sentence under its figure. */
+export const NOUN: Record<MetricKey, string> = {
+  cycle_time: 'merged pull requests',
+  time_to_first_review: 'reviewed pull requests',
+  review_turnaround: 'answered review requests',
+  pr_size: 'merged pull requests',
+  commit_frequency: 'author-weeks',
+  issue_lead_time: 'completed issues',
+  review_participation: 'merged pull requests',
+}

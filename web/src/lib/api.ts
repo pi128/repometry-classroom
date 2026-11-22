@@ -305,3 +305,86 @@ export async function fetchContributors(
   const response = await fetch(url.toString(), { credentials: 'include' })
   return json<ContributorsReport>(response, 'Could not load contributors')
 }
+
+export interface CommitWeek {
+  week: string
+  commits: number
+  authors: number
+}
+
+export interface IssueWeek {
+  week: string
+  opened: number
+  closed: number
+  open_at_end: number
+}
+
+export interface ActivityReport {
+  since: string
+  until: string
+  commits: { total: number; authors: number; grid: number[][]; weekly: CommitWeek[] }
+  issues: {
+    opened: number
+    closed: number
+    open_now: number
+    closed_by_reason: Record<string, number>
+    weekly: IssueWeek[]
+  }
+}
+
+/** Same window as fetchMetrics, so every section of a repository page describes the same days. */
+export async function fetchActivity(
+  id: number,
+  days: number,
+  now: Date = new Date()
+): Promise<ActivityReport> {
+  const url = new URL(`/api/repositories/${id}/activity`, API_BASE_URL)
+  url.searchParams.set('since', new Date(now.getTime() - days * 86400_000).toISOString())
+  const response = await fetch(url.toString(), { credentials: 'include' })
+  return json<ActivityReport>(response, 'Could not load activity')
+}
+
+export interface HubFigure {
+  median: number | null
+  n: number
+}
+
+export interface HubRepository {
+  id: number
+  owner: string
+  name: string
+  last_synced_at: string | null
+  cycle_time: HubFigure
+  time_to_first_review: HubFigure
+  merged_prs: number
+  merged_unreviewed: number
+  commits: number
+  issues_opened: number
+  issues_closed: number
+  issues_open: number
+  people: number
+}
+
+export interface HubReport {
+  since: string
+  until: string
+  totals: {
+    repositories: number
+    synced: number
+    merged_prs: number
+    merged_unreviewed: number
+    commits: number
+    issues_opened: number
+    issues_closed: number
+    issues_open: number
+    people: number
+  }
+  repositories: HubRepository[]
+}
+
+export async function fetchHub(days: number, now: Date = new Date()): Promise<HubReport> {
+  const url = new URL('/api/hub', API_BASE_URL)
+  url.searchParams.set('since', new Date(now.getTime() - days * 86400_000).toISOString())
+  const response = await fetch(url.toString(), { credentials: 'include' })
+  return json<HubReport>(response, 'Could not load the overview')
+}

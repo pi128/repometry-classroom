@@ -18,7 +18,7 @@ from app.config import Settings, get_settings, require_auth_settings
 from app.db import dispose_engine, get_engine, get_sessionmaker
 from app.github.deps import new_http_client
 from app.logging import configure_logging
-from app.routers import auth, health, me, metrics, overview, repositories
+from app.routers import activity, auth, health, hub, me, metrics, overview, repositories
 from app.scheduler import build_scheduler
 
 log = structlog.get_logger(__name__)
@@ -63,7 +63,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="SP-29 GitHub Analyzer API",
         version="0.1.0",
-        description="Read-only GitHub delivery metrics. This API never writes to GitHub.",
+        description=(
+            "Read-only GitHub delivery metrics. This API never writes to GitHub.\n\n"
+            "SP-29, Kennesaw State University, CS 4850-02 Senior Project, Fall 2026. "
+            "Team: Ramon Mandujano, Mikkel Welch, Jesus Orellanes, James Widner."
+        ),
         lifespan=lifespan,
     )
     app.add_middleware(
@@ -79,4 +83,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(repositories.router)
     app.include_router(metrics.router)
     app.include_router(overview.router)
+    app.include_router(activity.router)
+    app.include_router(hub.router)
     return app
