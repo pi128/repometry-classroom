@@ -14,19 +14,20 @@ from typing import Annotated
 
 import httpx
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import RequiredSession
-from app.auth.revocation import NoUsableTokenError, resolve_token
+from app.auth.revocation import NoUsableTokenError, TokenRefreshFailedError, resolve_token
 from app.config import get_settings
-from app.db import get_engine, get_session
+from app.db import get_engine, get_session, get_sessionmaker
 from app.github.cache import EtagStore, NullEtagStore
 from app.github.deps import get_budget_registry, get_http, retry_policy
 from app.github.errors import GithubError, ResourceNotFoundError
 from app.github.rest import RestFetcher
 from app.models import Repository, SyncRun
+from app.scheduler import sync_one_repository
 from app.services.repositories import (
     check_access,
     parse_facts,
@@ -121,6 +122,11 @@ def _unscoped_fetcher(http: httpx.AsyncClient, token: str, *, user_id: int) -> R
 async def _token_or_401(session: AsyncSession, user_session: RequiredSession) -> str:
     try:
         return await resolve_token(session, user_session.user)
+    except TokenRefreshFailedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub could not be reached to renew your sign-in. Try again shortly.",
+        ) from exc
     except NoUsableTokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -149,6 +155,7 @@ async def add_repository(
     user_session: RequiredSession,
     db: Annotated[AsyncSession, Depends(get_session)],
     http: Annotated[httpx.AsyncClient, Depends(get_http)],
+    background: BackgroundTasks,
 ) -> RepositoryOut:
     token = await _token_or_401(db, user_session)
     user = user_session.user
@@ -186,6 +193,21 @@ async def add_repository(
     await db.commit()
 
     log.info("repository_added", repository=f"{facts.owner}/{facts.name}", user_id=user.id)
+
+    # Sync it straight away, after the response is sent, so the page shows data
+    # without anyone pressing "Sync now". Off wherever the scheduler is off
+    # (tests), for the same reason: it would reach GitHub.
+    settings = get_settings()
+    if settings.sync_enabled:
+        background.add_task(
+            sync_one_repository,
+            repository.id,
+            sessionmaker=get_sessionmaker(),
+            engine=get_engine(),
+            http=http,
+            trigger="initial",
+            settings=settings,
+        )
     return RepositoryOut.of(repository)
 
 

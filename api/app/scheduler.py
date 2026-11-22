@@ -10,6 +10,8 @@ The job function is deliberately separate from the scheduler that calls it, so i
 can be tested by calling it.
 """
 
+from datetime import UTC, datetime
+
 import structlog
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select
@@ -51,60 +53,91 @@ async def sync_due_repositories(
         )
 
     for repository in repositories:
-        async with sessionmaker() as session:
-            fresh = await session.get(Repository, repository.id)
-            if fresh is None or fresh.added_by_user_id is None:
-                continue
-
-            user = await session.get(User, fresh.added_by_user_id)
-            if user is None:
-                continue
-
-            try:
-                token = await resolve_token(session, user)
-            except NoUsableTokenError:
-                log.info(
-                    "sync_skipped_no_token",
-                    repository=f"{fresh.owner}/{fresh.name}",
-                    user_id=user.id,
-                )
-                await session.commit()
-                continue
-
-            budget = get_budget_registry().for_user(user.id)
-            if not budget.may_spend(REST, interactive=False):
-                # Checked before starting so that a run blocked by the floor is
-                # not recorded as a failure. It is not one: the budget refills,
-                # and the next tick picks it up.
-                log.info(
-                    "sync_skipped_budget",
-                    repository=f"{fresh.owner}/{fresh.name}",
-                    pause_seconds=round(budget.pause_seconds(REST)),
-                )
-                continue
-
-            try:
-                await run_sync(
-                    session=session,
-                    engine=engine,
-                    http=http,  # type: ignore[arg-type]
-                    token=token,
-                    budget=budget,
-                    repository=fresh,
-                    trigger=trigger,
-                    max_pages=settings.sync_max_pages,
-                )
-                ran += 1
-            except SyncSkippedError:
-                continue
-            except GithubError as exc:
-                log.warning(
-                    "scheduled_sync_failed",
-                    repository=f"{fresh.owner}/{fresh.name}",
-                    error=str(exc),
-                )
+        if await sync_one_repository(
+            repository.id,
+            sessionmaker=sessionmaker,
+            engine=engine,
+            http=http,
+            trigger=trigger,
+            settings=settings,
+        ):
+            ran += 1
 
     return ran
+
+
+async def sync_one_repository(
+    repository_id: int,
+    *,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    engine: AsyncEngine,
+    http: object,
+    trigger: str,
+    settings: Settings | None = None,
+) -> bool:
+    """Sync one repository as whoever added it, in a session of its own.
+
+    Shared by the scheduled job and by adding a repository, which syncs it at
+    once so nobody has to press a button to see data. Returns True if a sync
+    ran. Never raises for GitHub trouble: a run that fails is recorded as
+    failed, and the next scheduled tick tries again.
+    """
+    settings = settings or get_settings()
+    async with sessionmaker() as session:
+        fresh = await session.get(Repository, repository_id)
+        if fresh is None or fresh.added_by_user_id is None:
+            return False
+
+        user = await session.get(User, fresh.added_by_user_id)
+        if user is None:
+            return False
+
+        try:
+            token = await resolve_token(session, user, settings=settings)
+        except NoUsableTokenError as exc:
+            log.info(
+                "sync_skipped_no_token",
+                repository=f"{fresh.owner}/{fresh.name}",
+                user_id=user.id,
+                reason=str(exc),
+            )
+            await session.commit()
+            return False
+
+        budget = get_budget_registry().for_user(user.id)
+        if not budget.may_spend(REST, interactive=False):
+            # Checked before starting so that a run blocked by the floor is
+            # not recorded as a failure. It is not one: the budget refills,
+            # and the next tick picks it up.
+            log.info(
+                "sync_skipped_budget",
+                repository=f"{fresh.owner}/{fresh.name}",
+                pause_seconds=round(budget.pause_seconds(REST)),
+            )
+            return False
+
+        try:
+            await run_sync(
+                session=session,
+                engine=engine,
+                http=http,  # type: ignore[arg-type]
+                token=token,
+                budget=budget,
+                repository=fresh,
+                trigger=trigger,
+                max_pages=settings.sync_max_pages,
+            )
+        except SyncSkippedError:
+            return False
+        except GithubError as exc:
+            log.warning(
+                "scheduled_sync_failed",
+                repository=f"{fresh.owner}/{fresh.name}",
+                trigger=trigger,
+                error=str(exc),
+            )
+            return False
+        return True
 
 
 def build_scheduler(
@@ -126,6 +159,9 @@ def build_scheduler(
             "settings": settings,
         },
         id="sync_due_repositories",
+        # First run at startup, not one interval later. Otherwise every restart
+        # leaves the data an hour stale before anything refreshes it.
+        next_run_time=datetime.now(UTC),
         # If a run overruns the interval, skip the missed tick rather than
         # stacking. The advisory lock would refuse the duplicate anyway; not
         # queueing it means no pile-up to work through afterwards.

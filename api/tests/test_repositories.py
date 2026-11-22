@@ -10,6 +10,7 @@ not trusted forever.
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import pytest
 import respx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -83,6 +84,60 @@ async def test_adding_a_repository_records_it_and_grants_access(
     assert response.json()["default_branch"] == "master"
     assert await db_session.scalar(text("SELECT count(*) FROM repositories")) == 1
     assert await db_session.scalar(text("SELECT has_access FROM repository_access")) is True
+
+
+@respx.mock
+async def test_adding_a_repository_starts_its_first_sync(
+    client: httpx.AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody should have to press "Sync now" to see a repository they just added."""
+    from app.config import get_settings
+    from app.routers import repositories as router
+
+    calls: list[tuple[int, str]] = []
+
+    async def record(repository_id: int, *, trigger: str, **_: object) -> bool:
+        calls.append((repository_id, trigger))
+        return True
+
+    monkeypatch.setattr(router, "sync_one_repository", record)
+    monkeypatch.setenv("SYNC_ENABLED", "true")
+    get_settings.cache_clear()
+    mock_sign_in()
+    await sign_in(client)
+    respx.get("https://api.github.com/repos/encode/httpx").mock(
+        return_value=httpx.Response(200, json=repo_payload(), headers=limits())
+    )
+
+    response = await client.post("/api/repositories", json={"owner": "encode", "name": "httpx"})
+
+    assert response.status_code == 201
+    assert calls == [(response.json()["id"], "initial")]
+
+
+@respx.mock
+async def test_adding_a_repository_does_not_sync_when_syncing_is_off(
+    client: httpx.AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.routers import repositories as router
+
+    calls: list[int] = []
+
+    async def record(repository_id: int, **_: object) -> bool:
+        calls.append(repository_id)
+        return True
+
+    monkeypatch.setattr(router, "sync_one_repository", record)
+    mock_sign_in()
+    await sign_in(client)
+    respx.get("https://api.github.com/repos/encode/httpx").mock(
+        return_value=httpx.Response(200, json=repo_payload(), headers=limits())
+    )
+
+    response = await client.post("/api/repositories", json={"owner": "encode", "name": "httpx"})
+
+    assert response.status_code == 201
+    assert calls == []
 
 
 @respx.mock
