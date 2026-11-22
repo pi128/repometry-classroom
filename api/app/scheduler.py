@@ -17,11 +17,11 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.auth.revocation import NoUsableTokenError, resolve_token
+from app.auth.revocation import NoUsableTokenError, resolve_token, revoke_local_access
 from app.config import Settings, get_settings
 from app.github.budget import REST
 from app.github.deps import get_budget_registry
-from app.github.errors import GithubError
+from app.github.errors import GithubError, TokenRevokedError
 from app.models import Repository, User
 from app.services.sync import SyncSkippedError, run_sync
 
@@ -129,6 +129,11 @@ async def sync_one_repository(
             )
         except SyncSkippedError:
             return False
+        except TokenRevokedError:
+            # GitHub withdrew the authorization: end this user's sessions so the
+            # next page load asks them to sign in, instead of failing every hour.
+            await revoke_local_access(session, user, reason="github_401")
+            return False
         except GithubError as exc:
             log.warning(
                 "scheduled_sync_failed",
@@ -136,6 +141,14 @@ async def sync_one_repository(
                 trigger=trigger,
                 error=str(exc),
             )
+            return False
+        except Exception:
+            # One repository crashing must not stop the others. Cancellation
+            # inherits BaseException and still reaches the scheduler. Keep the
+            # label from before the rollback, which may expire `fresh`.
+            label = f"{fresh.owner}/{fresh.name}"
+            await session.rollback()
+            log.exception("scheduled_sync_crashed", repository=label, trigger=trigger)
             return False
         return True
 

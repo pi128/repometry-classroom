@@ -106,3 +106,26 @@ def test_ordinary_content_is_untouched(logs: io.StringIO) -> None:
     assert "pallets/flask" in err
     assert "512" in err
     assert REDACTED not in err
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "code=synthetic-code&state=synthetic-state",
+        "c%6fde=synthetic%2Dcode&st%61te=synthetic%2Dstate",
+        "CODE=synthetic-code&STATE=synthetic-state",
+    ],
+)
+def test_oauth_callback_query_is_redacted(logs: io.StringIO, query: str) -> None:
+    logging.getLogger("uvicorn.access").info(
+        '%s - "%s %s HTTP/%s" %d',
+        "127.0.0.1",
+        "GET",
+        f"/api/auth/callback?{query}&page=2",
+        "1.1",
+        302,
+    )
+    rendered = logs.getvalue()
+    assert "synthetic" not in rendered
+    assert REDACTED in rendered
+    assert "page=2" in rendered

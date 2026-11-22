@@ -104,3 +104,23 @@ def test_weeks_in_covers_every_week_touched_by_the_window() -> None:
     )
     # until is exclusive: 2026-08-24 00:00 is not inside, so that week is not listed.
     assert weeks_in(window) == [date(2026, 8, 3), date(2026, 8, 10), date(2026, 8, 17)]
+
+
+@pytest.mark.parametrize(
+    ("since", "until"),
+    [
+        (None, datetime(1, 1, 1, tzinfo=UTC)),
+        (datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=1))), NOW),
+        (NOW, datetime(9999, 12, 31, 23, tzinfo=timezone(timedelta(hours=-2)))),
+    ],
+)
+def test_unrepresentable_utc_windows_are_validation_errors(
+    since: datetime | None, until: datetime
+) -> None:
+    with pytest.raises(WindowError):
+        Window.build(since, until)
+
+
+def test_final_representable_week_does_not_overflow() -> None:
+    window = Window.build(datetime(9999, 12, 27, tzinfo=UTC), datetime.max.replace(tzinfo=UTC))
+    assert weeks_in(window) == [date(9999, 12, 27)]

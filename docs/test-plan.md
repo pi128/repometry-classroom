@@ -298,3 +298,28 @@ to be lower than GitHub's, never higher.
 
 The golden window rows cannot be matched to github.com one for one while the slice is
 bounded; the all-time and language rows (recorded today) are exact.
+
+Stored-token revocation tests inject synthetic GitHub401s into suggestions, add,
+detail, shared data authorization, manual ingestion and the scheduler. They verify
+all local sessions and ciphertext are removed and interactive responses expire
+the cookie. Transient GitHub failures must preserve authentication.
+OAuth access-log regression tests exercise the production formatter with raw,
+percent-encoded and uppercase code/state query keys. Proxy logs are outside this
+formatter and must independently omit callback query strings.
+OAuth state claims are tested with two independent real PostgreSQL transactions
+released together; exactly one may accept the state. Browser binding, expiry and
+replay checks remain covered by callback tests. No real GitHub login is used.
+OAuth adapter failures (transport timeout, invalid JSON, non-object and malformed
+identity/token fields) must redirect to failed sign-in, clear the transaction
+cookie, consume state and create no session. Synthetic adapter mocks cover both
+exchange and viewer lookup; unexpected programming errors remain visible.
+Repository add validates owner/name as GitHub segments before any outbound
+lookup: ASCII alphanumeric owners with single internal hyphens (39 characters),
+and names containing ASCII letters, digits, dots, underscores or hyphens (100
+characters), excluding dot segments. Tests reject URL delimiters, percent escapes,
+traversal, whitespace and invalid lengths; valid mixed segments still resolve.
+The audit showed unintended GitHub endpoint selection, not external-host SSRF.
+
+OAuth viewer string lengths are checked at each storage boundary: node ID and
+login allow 255 characters, nullable avatar URL allows 1024. Boundary-sized values
+still sign in; one-character overflow fails sign-in cleanly before any SQL write.

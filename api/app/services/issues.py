@@ -38,6 +38,8 @@ class IssueStats:
     truncated: list[str] = field(default_factory=list)
     newest_updated_at: datetime | None = None
 
+    continuation: str | None = None
+
     def as_json(self) -> dict[str, Any]:
         return {
             "pages": self.pages,
@@ -72,6 +74,7 @@ async def sync_issues(
     *,
     since: datetime | None,
     max_pages: int,
+    continuation: str | None = None,
 ) -> IssueStats:
     stats = IssueStats()
     params: dict[str, Any] = {
@@ -85,8 +88,9 @@ async def sync_issues(
 
     async for page in paginate(
         fetcher,
-        f"/repos/{repository.owner}/{repository.name}/issues",
-        params=params,
+        continuation or f"/repos/{repository.owner}/{repository.name}/issues",
+        params=None if continuation else params,
+        conditional=continuation is None and since is not None,
         max_pages=max_pages,
     ):
         stats.pages += 1
@@ -96,6 +100,7 @@ async def sync_issues(
             continue
         if page.truncated:
             stats.truncated.append(f"issues page cap of {max_pages} reached")
+            stats.continuation = page.next_url
 
         items = [i for i in page.items if isinstance(i, dict)]
         pulls = [i for i in items if is_pull_request(i)]

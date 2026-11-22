@@ -103,10 +103,6 @@ function WindowTable({
   const [sortBy, setSortBy] = useState<Column | 'total'>('total')
   const [showAll, setShowAll] = useState(false)
 
-  if (people.length === 0) {
-    return <p className="mt-4 text-sm text-stone-600">No human activity in this window.</p>
-  }
-
   const value = (p: WindowPerson) => (sortBy === 'total' ? total(p) : p[sortBy])
   const sorted = [...people].sort((a, b) => value(b) - value(a) || a.login.localeCompare(b.login))
   const shown = showAll ? sorted : sorted.slice(0, TOP)
@@ -115,73 +111,77 @@ function WindowTable({
 
   return (
     <div className="mt-4">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-sm">
-          <caption className="sr-only">Activity per person in this window</caption>
-          <thead>
-            <tr className="text-left text-xs text-stone-500">
-              <th scope="col" className="py-2 pr-3 font-medium">
-                Person
-              </th>
-              {COLUMNS.map((c) => (
-                <th key={c.key} scope="col" className="px-2 py-2 text-right font-medium">
-                  <button
-                    type="button"
-                    onClick={() => setSortBy(c.key)}
-                    aria-pressed={sortBy === c.key}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 hover:bg-white/60 ${
-                      sortBy === c.key ? 'font-semibold text-stone-900' : ''
-                    }`}
-                  >
-                    <span aria-hidden="true" className={`h-2 w-2 rounded-full ${c.colour}`} />
-                    {c.label}
-                  </button>
+      {people.length === 0 ? (
+        <p className="text-sm text-stone-600">No human activity in this window.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[560px] text-sm">
+            <caption className="sr-only">Activity per person in this window</caption>
+            <thead>
+              <tr className="text-left text-xs text-stone-500">
+                <th scope="col" className="py-2 pr-3 font-medium">
+                  Person
                 </th>
-              ))}
-              <th scope="col" className="w-40 py-2 pl-3 font-medium">
-                <span className="sr-only">Share of activity</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((p, i) => (
-              <tr
-                key={`${p.email_only ? 'email' : 'login'}:${p.login}`}
-                className="enter border-t border-stone-900/5"
-                style={stagger(Math.min(i, 12))}
-              >
-                <td className="py-2.5 pr-3">
-                  <span className="flex items-center gap-2.5">
-                    <Avatar login={p.login} url={p.avatar_url} />
-                    <span className="font-medium text-stone-900">{p.login}</span>
-                    {p.email_only && (
-                      <span className="rounded-full border border-amber-300 bg-amber-50/70 px-2 py-0.5 text-[11px] text-amber-700">
-                        no GitHub account
-                      </span>
-                    )}
-                  </span>
-                </td>
                 {COLUMNS.map((c) => (
-                  <td key={c.key} className="px-2 py-2.5 text-right text-stone-700 tabular-nums">
-                    {p[c.key]}
-                  </td>
+                  <th key={c.key} scope="col" className="px-2 py-2 text-right font-medium">
+                    <button
+                      type="button"
+                      onClick={() => setSortBy(c.key)}
+                      aria-pressed={sortBy === c.key}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 hover:bg-white/60 ${
+                        sortBy === c.key ? 'font-semibold text-stone-900' : ''
+                      }`}
+                    >
+                      <span aria-hidden="true" className={`h-2 w-2 rounded-full ${c.colour}`} />
+                      {c.label}
+                    </button>
+                  </th>
                 ))}
-                <td className="py-2.5 pl-3" aria-hidden="true">
-                  <span className="flex h-2 overflow-hidden rounded-full bg-stone-900/5">
-                    {COLUMNS.map((c) => (
-                      <span
-                        key={c.key}
-                        className={`grow-x ${c.colour}`}
-                        style={{ width: `${(p[c.key] / max) * 100}%` }}
-                      />
-                    ))}
-                  </span>
-                </td>
+                <th scope="col" className="w-40 py-2 pl-3 font-medium">
+                  <span className="sr-only">Share of activity</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {shown.map((p, i) => (
+                <tr
+                  key={p.id}
+                  className="enter border-t border-stone-900/5"
+                  style={stagger(Math.min(i, 12))}
+                >
+                  <td className="py-2.5 pr-3">
+                    <span className="flex items-center gap-2.5">
+                      <Avatar login={p.login} url={p.avatar_url} />
+                      <span className="font-medium text-stone-900">{p.login}</span>
+                      {p.email_only && (
+                        <span className="rounded-full border border-amber-300 bg-amber-50/70 px-2 py-0.5 text-[11px] text-amber-700">
+                          no GitHub account
+                        </span>
+                      )}
+                    </span>
+                  </td>
+                  {COLUMNS.map((c) => (
+                    <td key={c.key} className="px-2 py-2.5 text-right text-stone-700 tabular-nums">
+                      {p[c.key]}
+                    </td>
+                  ))}
+                  <td className="py-2.5 pl-3" aria-hidden="true">
+                    <span className="flex h-2 overflow-hidden rounded-full bg-stone-900/5">
+                      {COLUMNS.map((c) => (
+                        <span
+                          key={c.key}
+                          className={`grow-x ${c.colour}`}
+                          style={{ width: `${(p[c.key] / max) * 100}%` }}
+                        />
+                      ))}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {people.length > TOP && !showAll && (
         <button
           type="button"
@@ -193,8 +193,8 @@ function WindowTable({
       )}
       {anyBots && (
         <p className="mt-3 text-xs text-stone-500">
-          Bots: {bots.commits} commits, {bots.prs_opened} PRs opened, {bots.prs_merged} merged
-          (excluded)
+          Bots: {bots.commits} commits, {bots.prs_opened} PRs opened, {bots.prs_merged} merged,{' '}
+          {bots.reviews} reviews (excluded)
         </p>
       )}
     </div>

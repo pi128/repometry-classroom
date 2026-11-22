@@ -458,6 +458,15 @@ async def test_a_withdrawn_request_is_matched_to_the_one_it_cancels(
     assert rows[0][1] is None, "the earlier request is untouched"
     assert rows[1][1] is not None, "the later one is the cancelled one"
 
+    # The overlap window replays this exact event on every incremental run.
+    await client.post(f"/api/repositories/{repository_id}/sync")
+    replay = list(
+        await db_session.execute(
+            text("SELECT github_node_id, removed_at FROM review_requests ORDER BY requested_at")
+        )
+    )
+    assert replay == rows
+
 
 @respx.mock
 async def test_ready_for_review_is_recorded(
@@ -557,3 +566,38 @@ async def test_the_page_cap_is_reported(
     body = (await client.post(f"/api/repositories/{repository_id}/sync")).json()
 
     assert any("page cap" in entry for entry in body["stats"]["truncated"])
+
+
+@respx.mock
+async def test_out_of_order_simultaneous_withdrawals_replay_stably(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    mock_sign_in()
+    same_time = NOW - timedelta(hours=1)
+    respx.post("https://api.github.com/graphql").respond(
+        200,
+        json=graphql_page(
+            [
+                pr_node(
+                    1,
+                    updated=NOW,
+                    timeline=[
+                        removed("RM_b", "reviewer", at=same_time),
+                        requested("RR_a", "reviewer", at=NOW - timedelta(hours=5)),
+                        removed("RM_a", "reviewer", at=same_time),
+                        requested("RR_b", "reviewer", at=NOW - timedelta(hours=3)),
+                        requested("RR_c", "reviewer", at=NOW - timedelta(hours=7)),
+                    ],
+                )
+            ]
+        ).json(),
+    )
+    repository_id = await sign_in_and_add(client)
+    await client.post(f"/api/repositories/{repository_id}/sync")
+    query = text("SELECT github_node_id, removed_at FROM review_requests ORDER BY requested_at")
+    rows = list(await db_session.execute(query))
+    assert [r[0] for r in rows] == ["RR_c", "RR_a", "RR_b"]
+    assert rows[0][1] is None
+    assert rows[1][1] == rows[2][1] == same_time
+    await client.post(f"/api/repositories/{repository_id}/sync")
+    assert list(await db_session.execute(query)) == rows

@@ -25,7 +25,7 @@ export default function RepositoryList() {
     )
   }
 
-  if (data.length === 0) {
+  if (!data || data.length === 0) {
     return (
       <section className="glass p-10 text-center">
         <p className="text-sm text-stone-700">

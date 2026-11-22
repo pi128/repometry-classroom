@@ -34,6 +34,25 @@ describe('contributors panel', () => {
     expect(within(panel).getByText(/Bots: 9 commits, 3 PRs opened, 3 merged/)).toBeInTheDocument()
   })
 
+  it('uses opaque identities for same-name anonymous rows', async () => {
+    const warning = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const people = ['opaque-one', 'opaque-two'].map((id) => ({
+      ...CONTRIBUTORS.window.people[0],
+      id,
+      login: 'Sam',
+      email_only: true,
+    }))
+    const { panel } = await openPanel({
+      contributors: () =>
+        new Response(
+          JSON.stringify({ ...CONTRIBUTORS, window: { ...CONTRIBUTORS.window, people } })
+        ),
+    })
+    expect(await within(panel).findAllByText('Sam')).toHaveLength(2)
+    expect(warning.mock.calls.flat().join(' ')).not.toContain('same key')
+    warning.mockRestore()
+  })
+
   it('"Show all 30" shows every person', async () => {
     const user = userEvent.setup()
     const { panel } = await openPanel()
@@ -82,6 +101,26 @@ describe('contributors panel', () => {
     const empty = { ...CONTRIBUTORS, window: { ...CONTRIBUTORS.window, people: [] } }
     const { panel } = await openPanel({ contributors: () => new Response(JSON.stringify(empty)) })
     expect(await within(panel).findByText('No human activity in this window.')).toBeInTheDocument()
+  })
+
+  it.each([
+    { commits: 9, prs_opened: 3, prs_merged: 3, reviews: 2 },
+    { commits: 0, prs_opened: 0, prs_merged: 0, reviews: 2 },
+  ])('shows bot-only activity including reviews: %j', async (bots) => {
+    const empty = {
+      ...CONTRIBUTORS,
+      window: { ...CONTRIBUTORS.window, people: [], bot_activity: bots },
+    }
+    const { panel } = await openPanel({ contributors: () => new Response(JSON.stringify(empty)) })
+    expect(await within(panel).findByText('No human activity in this window.')).toBeInTheDocument()
+    expect(
+      within(panel).getByText(
+        new RegExp(
+          `Bots: ${bots.commits} commits, ${bots.prs_opened} PRs opened, ${bots.prs_merged} merged, 2 reviews`
+        )
+      )
+    ).toBeInTheDocument()
+    expect(within(panel).queryByRole('table')).not.toBeInTheDocument()
   })
 
   it('re-fetches when the window changes', async () => {

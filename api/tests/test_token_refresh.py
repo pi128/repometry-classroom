@@ -167,6 +167,26 @@ async def test_github_being_unreachable_during_a_refresh_signs_nobody_out(
 
 
 @respx.mock
+async def test_the_repository_list_does_not_sign_out_when_github_is_unreachable_for_a_refresh(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    """The list revalidates access, which renews the token first. A network
+    failure there is GitHub being down, not a revocation: answer 502, keep the
+    session and the refresh token."""
+    await sign_in(client)
+    await expire(db_session, await the_user(db_session))
+
+    respx.post(TOKEN_URL).mock(side_effect=httpx.ConnectTimeout("no route"))
+    response = await client.get("/api/repositories")
+
+    assert response.status_code == 502
+    assert "set-cookie" not in response.headers
+    assert await db_session.scalar(text("SELECT count(*) FROM sessions")) == 1
+    user = await the_user(db_session)
+    assert decrypt_token(user.refresh_token_encrypted or b"") == FIRST_REFRESH
+
+
+@respx.mock
 async def test_the_profile_refresh_renews_an_expired_token_instead_of_signing_out(
     client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:

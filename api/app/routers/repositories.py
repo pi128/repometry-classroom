@@ -14,19 +14,26 @@ from typing import Annotated
 
 import httpx
 import structlog
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import RequiredSession
-from app.auth.revocation import NoUsableTokenError, TokenRefreshFailedError, resolve_token
+from app.auth.revocation import (
+    NoUsableTokenError,
+    TokenRefreshFailedError,
+    resolve_token,
+    revoke_local_access,
+    signed_out,
+)
 from app.config import get_settings
 from app.db import get_engine, get_session, get_sessionmaker
 from app.github.cache import EtagStore, NullEtagStore
 from app.github.deps import get_budget_registry, get_http, retry_policy
-from app.github.errors import GithubError, ResourceNotFoundError
+from app.github.errors import GithubError, ResourceNotFoundError, TokenRevokedError
 from app.github.rest import RestFetcher
 from app.models import Repository, SyncRun
+from app.routers.me import _signed_out
 from app.scheduler import sync_one_repository
 from app.services.repositories import (
     check_access,
@@ -43,12 +50,23 @@ log = structlog.get_logger(__name__)
 router = APIRouter(prefix="/api/repositories", tags=["repositories"])
 
 
+class SyncRunOut(BaseModel):
+    id: int
+    trigger: str
+    status: str
+    started_at: str
+    finished_at: str | None
+    error: str | None
+    stats: dict[str, object]
+
+
 class RepositoryOut(BaseModel):
     id: int
     owner: str
     name: str
     default_branch: str
     last_synced_at: str | None = None
+    latest_sync: SyncRunOut | None = None
 
     @classmethod
     def of(cls, repository: Repository) -> RepositoryOut:
@@ -64,18 +82,15 @@ class RepositoryOut(BaseModel):
 
 
 class AddRepositoryIn(BaseModel):
-    owner: str = Field(min_length=1, max_length=255)
-    name: str = Field(min_length=1, max_length=255)
+    owner: str = Field(min_length=1, max_length=39, pattern=r"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+    name: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_.-]+$")
 
-
-class SyncRunOut(BaseModel):
-    id: int
-    trigger: str
-    status: str
-    started_at: str
-    finished_at: str | None
-    error: str | None
-    stats: dict[str, object]
+    @field_validator("name")
+    @classmethod
+    def reject_dot_segments(cls, value: str) -> str:
+        if value in {".", ".."}:
+            raise ValueError("Repository name must not be a dot segment")
+        return value
 
 
 class SuggestionOut(BaseModel):
@@ -128,25 +143,58 @@ async def _token_or_401(session: AsyncSession, user_session: RequiredSession) ->
             detail="GitHub could not be reached to renew your sign-in. Try again shortly.",
         ) from exc
     except NoUsableTokenError as exc:
+        raise signed_out() from exc
+
+
+async def visible_repositories(
+    db: AsyncSession, user_session: RequiredSession, http: httpx.AsyncClient
+) -> list[Repository]:
+    """Shared hub/list boundary for visibility revalidation and token failures."""
+    try:
+        token = await resolve_token(db, user_session.user)
+        repositories = await visible_to(
+            db,
+            user_session.user,
+            fetcher_for=lambda repository: _fetcher(
+                http, token, db, user_id=user_session.user.id, repository_id=repository.id
+            ),
+        )
+    except TokenRefreshFailedError as exc:
+        # GitHub was unreachable while renewing the token. That is not a
+        # revocation, so nobody is signed out; the next request tries again.
+        await db.commit()
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Your GitHub authorization was withdrawn. Please sign in again.",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="GitHub could not be reached to renew your sign-in. Try again shortly.",
         ) from exc
+    except TokenRevokedError, NoUsableTokenError:
+        await revoke_local_access(db, user_session.user, reason="github_token_unusable")
+        raise _signed_out(Response(), get_settings()) from None
+    except GithubError as exc:
+        await db.commit()  # preserve any earlier successful checks in this batch
+        raise HTTPException(
+            status_code=502,
+            detail="GitHub visibility could not be verified. Please retry.",
+        ) from exc
+    await db.commit()
+    return repositories
 
 
 @router.get("", response_model=list[RepositoryOut])
 async def list_repositories(
     user_session: RequiredSession,
     db: Annotated[AsyncSession, Depends(get_session)],
+    http: Annotated[httpx.AsyncClient, Depends(get_http)],
 ) -> list[RepositoryOut]:
-    """Repositories this user added and may still see.
-
-    Reads the recorded access rather than re-asking GitHub on every page load,
-    for the same reason /api/me does not: a list of five repositories would
-    otherwise cost five requests of somebody's hourly budget to render.
-    """
-    repositories = await visible_to(db, user_session.user)
-    return [RepositoryOut.of(r) for r in repositories]
+    """Repositories still visible, with persisted latest sync state."""
+    repositories = await visible_repositories(db, user_session, http)
+    result = []
+    for repository in repositories:
+        item = RepositoryOut.of(repository)
+        runs = await recent_runs(db, repository.id, limit=1)
+        item.latest_sync = _run_out(runs[0]) if runs else None
+        result.append(item)
+    return result
 
 
 @router.post("", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
@@ -171,6 +219,9 @@ async def add_repository(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"{body.owner}/{body.name} does not exist, or is not visible to you.",
         ) from exc
+    except TokenRevokedError:
+        await revoke_local_access(db, user_session.user, reason="github_401")
+        raise signed_out() from None
     except GithubError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -228,6 +279,9 @@ async def suggestions(
             params={"type": "owner", "sort": "pushed", "per_page": 30},
             interactive=True,
         )
+    except TokenRevokedError:
+        await revoke_local_access(db, user_session.user, reason="github_401")
+        raise signed_out() from None
     except GithubError:
         # Suggestions are a convenience. Failing them should not stop someone
         # typing an owner/name in, so this reports nothing rather than an error.
@@ -264,7 +318,11 @@ async def get_repository(
     token = await _token_or_401(db, user_session)
     fetcher = _fetcher(http, token, db, user_id=user_session.user.id, repository_id=repository.id)
 
-    allowed = await check_access(db, fetcher, user=user_session.user, repository=repository)
+    try:
+        allowed = await check_access(db, fetcher, user=user_session.user, repository=repository)
+    except TokenRevokedError:
+        await revoke_local_access(db, user_session.user, reason="github_401")
+        raise signed_out() from None
     await db.commit()
     if not allowed:
         # 404, not 403: telling someone a repository exists but is not theirs is
@@ -292,7 +350,11 @@ async def authorized_repository(
 
     token = await _token_or_401(db, user_session)
     fetcher = _fetcher(http, token, db, user_id=user_session.user.id, repository_id=repository.id)
-    allowed = await check_access(db, fetcher, user=user_session.user, repository=repository)
+    try:
+        allowed = await check_access(db, fetcher, user=user_session.user, repository=repository)
+    except TokenRevokedError:
+        await revoke_local_access(db, user_session.user, reason="github_401")
+        raise signed_out() from None
     await db.commit()
     if not allowed:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown repository")
@@ -332,6 +394,9 @@ async def trigger_sync(
             status_code=status.HTTP_409_CONFLICT,
             detail="A sync of this repository is already running.",
         ) from exc
+    except TokenRevokedError:
+        await revoke_local_access(db, user_session.user, reason="github_401")
+        raise signed_out() from None
     except GithubError:
         # The run is already recorded as failed with its reason; returning it is
         # more useful than a bare 502, because the client can show what happened.

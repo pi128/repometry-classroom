@@ -170,3 +170,24 @@ async def test_hub_rejects_a_bad_window(client: httpx.AsyncClient) -> None:
     same = "2026-08-01T00:00:00Z"
     response = await client.get("/api/hub", params={"since": same, "until": same})
     assert response.status_code == 422
+
+
+@respx.mock
+async def test_hub_counts_distinct_unlinked_people_with_same_name(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    repo_id = await _signed_in_with_repo(client)
+    repo = await db_session.get(Repository, repo_id)
+    assert repo is not None
+    b = Builder(db_session)
+    for email in ("one@example.test", "two@example.test"):
+        await b.commit(repo, T0, email=email, name="Sam")
+    params = {"since": WINDOW.since.isoformat(), "until": WINDOW.until.isoformat()}
+    body = (await client.get("/api/hub", params=params)).json()
+    assert body["totals"]["people"] == 2
+    assert body["repositories"][0]["people"] == 2
+    people = (await client.get(f"/api/repositories/{repo_id}/contributors", params=params)).json()[
+        "window"
+    ]["people"]
+    assert len({person["id"] for person in people}) == 2
+    assert "@" not in str(people)

@@ -1,7 +1,15 @@
+import { protectedData } from './protectedData'
+import { refreshDashboard, refreshOptions } from './refresh'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 
-import { addRepository, fetchRepositories, fetchSuggestions, syncRepository } from '../lib/api'
+import {
+  addRepository,
+  fetchRepositories,
+  fetchSuggestions,
+  fetchSyncRuns,
+  syncRepository,
+} from '../lib/api'
 
 export const REPOSITORIES_KEY = ['repositories'] as const
 
@@ -12,29 +20,36 @@ export const FIRST_SYNC_POLL_MS = 5_000
 export const IDLE_POLL_MS = 60_000
 
 export function useRepositories() {
-  return useQuery({
-    queryKey: REPOSITORIES_KEY,
-    queryFn: fetchRepositories,
-    retry: false,
-    refetchInterval: (query) =>
-      query.state.data?.some((r) => r.last_synced_at === null) ? FIRST_SYNC_POLL_MS : IDLE_POLL_MS,
-  })
+  return protectedData(
+    useQuery({
+      ...refreshOptions,
+      queryKey: REPOSITORIES_KEY,
+      queryFn: ({ signal }) => fetchRepositories(signal),
+      retry: false,
+      refetchInterval: (query) =>
+        query.state.data?.some((r) => r.last_synced_at === null)
+          ? FIRST_SYNC_POLL_MS
+          : IDLE_POLL_MS,
+    })
+  )
 }
 
 export function useSuggestions(enabled: boolean) {
-  return useQuery({
-    queryKey: ['repository-suggestions'],
-    queryFn: fetchSuggestions,
-    retry: false,
-    enabled,
-  })
+  return protectedData(
+    useQuery({
+      queryKey: ['repository-suggestions'],
+      queryFn: fetchSuggestions,
+      retry: false,
+      enabled,
+    })
+  )
 }
 
 export function useAddRepository() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ owner, name }: { owner: string; name: string }) => addRepository(owner, name),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: REPOSITORIES_KEY }),
+    onSuccess: () => refreshDashboard(queryClient),
   })
 }
 
@@ -45,10 +60,22 @@ export function useSyncRepository() {
     // Refetch rather than patching the cache: a sync changes last_synced_at on
     // the server, and guessing at the new value here would show a timestamp the
     // database does not have. Everything else a sync can change (the hub, the
-    // repository's own page) is refetched too, since those are cached as fresh.
-    // Used by useSyncOnOpen; there is no sync button, syncing is automatic.
-    onSettled: () => queryClient.invalidateQueries(),
+    // repository's own page, its sync history) is refetched too, since those
+    // are cached as fresh; sign-in state is left alone. Used by useSyncOnOpen;
+    // there is no sync button, syncing is automatic.
+    onSettled: () => refreshDashboard(queryClient),
   })
+}
+
+export function useSyncHistory(id: number) {
+  return protectedData(
+    useQuery({
+      ...refreshOptions,
+      queryKey: ['sync-runs', id],
+      queryFn: ({ signal }) => fetchSyncRuns(id, signal),
+      retry: false,
+    })
+  )
 }
 
 // Opening a repository catches it up with GitHub, unless it synced moments ago

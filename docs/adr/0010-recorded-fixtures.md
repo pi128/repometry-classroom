@@ -83,3 +83,7 @@ pagination rather than a synthetic one.
 
 Recording requires a token, so it is a manual step and is never part of CI. CI
 runs against the committed bundle and touches no network at all.
+
+The recorder checks every REST response status before decoding JSON, including
+all contributor pages in `--extend` mode. A failed request aborts before writing
+the bundle, preserving the previous recording rather than storing an error body.

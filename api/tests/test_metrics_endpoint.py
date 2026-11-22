@@ -120,3 +120,21 @@ async def test_numbers_come_back_in_seconds_with_the_window_echoed(
         "suppressed": False,
     }
     assert [w["week"] for w in cycle["weekly"]][:2] == ["2026-07-27", "2026-08-03"]
+
+
+@respx.mock
+async def test_iso_date_extremes_are_handled_at_the_http_boundary(
+    client: httpx.AsyncClient,
+) -> None:
+    repository_id = await _signed_in_with_repo(client)
+    path = f"/api/repositories/{repository_id}/metrics"
+    for params in [
+        {"until": "0001-01-01T00:00:00Z"},
+        {"since": "0001-01-01T00:00:00+01:00", "until": "0001-01-02T00:00:00Z"},
+        {"since": "9999-12-01T00:00:00Z", "until": "9999-12-31T23:00:00-02:00"},
+    ]:
+        assert (await client.get(path, params=params)).status_code == 422
+    response = await client.get(
+        path, params={"since": "9999-12-01T00:00:00Z", "until": "9999-12-31T00:00:00Z"}
+    )
+    assert response.status_code == 200

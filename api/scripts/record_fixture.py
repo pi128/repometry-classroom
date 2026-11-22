@@ -83,15 +83,20 @@ def extend() -> None:
 
     bundle = json.loads(gzip.decompress(OUT.read_bytes()))
     with httpx.Client(timeout=60.0) as client:
-        languages = client.get(
-            f"https://api.github.com/repos/{OWNER}/{NAME}/languages", headers=rest_headers
-        ).json()
+        languages = (
+            client.get(
+                f"https://api.github.com/repos/{OWNER}/{NAME}/languages", headers=rest_headers
+            )
+            .raise_for_status()
+            .json()
+        )
         contributors: list[Any] = []
         url: str | None = (
             f"https://api.github.com/repos/{OWNER}/{NAME}/contributors?anon=1&per_page=100"
         )
         while url:
             response = client.get(url, headers=rest_headers)
+            response.raise_for_status()
             contributors.extend(
                 {k: e[k] for k in CONTRIBUTOR_FIELDS if k in e} for e in response.json()
             )
@@ -120,9 +125,11 @@ if "--extend" in sys.argv:
 with httpx.Client(timeout=60.0) as client:
     print(f"recording {OWNER}/{NAME} ...")
 
-    repository = client.get(
-        f"https://api.github.com/repos/{OWNER}/{NAME}", headers=rest_headers
-    ).json()
+    repository = (
+        client.get(f"https://api.github.com/repos/{OWNER}/{NAME}", headers=rest_headers)
+        .raise_for_status()
+        .json()
+    )
 
     pull_request_pages = []
     cursor = None
@@ -159,17 +166,21 @@ with httpx.Client(timeout=60.0) as client:
     # a fixture with no issues in it at all.
     issues: list[Any] = []
     for page in range(1, ISSUE_PAGES + 1):
-        batch = client.get(
-            f"https://api.github.com/repos/{OWNER}/{NAME}/issues",
-            headers=rest_headers,
-            params={
-                "state": "all",
-                "per_page": 100,
-                "sort": "updated",
-                "direction": "desc",
-                "page": page,
-            },
-        ).json()
+        batch = (
+            client.get(
+                f"https://api.github.com/repos/{OWNER}/{NAME}/issues",
+                headers=rest_headers,
+                params={
+                    "state": "all",
+                    "per_page": 100,
+                    "sort": "updated",
+                    "direction": "desc",
+                    "page": page,
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
         if not batch:
             break
         issues.extend(batch)
@@ -178,11 +189,15 @@ with httpx.Client(timeout=60.0) as client:
         if real >= 40:
             break
 
-    commits = client.get(
-        f"https://api.github.com/repos/{OWNER}/{NAME}/commits",
-        headers=rest_headers,
-        params={"sha": repository["default_branch"], "per_page": 100},
-    ).json()
+    commits = (
+        client.get(
+            f"https://api.github.com/repos/{OWNER}/{NAME}/commits",
+            headers=rest_headers,
+            params={"sha": repository["default_branch"], "per_page": 100},
+        )
+        .raise_for_status()
+        .json()
+    )
 
 bundle = {
     "recorded_from": f"{OWNER}/{NAME}",

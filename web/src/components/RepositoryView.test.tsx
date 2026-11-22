@@ -2,7 +2,14 @@ import { screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from '../App'
-import { OVERVIEW, SIGNED_IN, mockApi, renderWithClient } from '../test/render'
+import {
+  OVERVIEW,
+  REPOSITORY,
+  SIGNED_IN,
+  SYNC_RUN,
+  mockApi,
+  renderWithClient,
+} from '../test/render'
 
 const signedIn = () => new Response(JSON.stringify(SIGNED_IN))
 
@@ -99,5 +106,36 @@ describe('independent sections', () => {
     renderWithClient(<App />)
     expect(await screen.findByRole('alert')).toHaveTextContent(/summary/i)
     expect(await screen.findAllByRole('article')).toHaveLength(7)
+  })
+})
+
+describe('detail sync completeness', () => {
+  it('warns right after the sync that opening the page starts reads only part of the history', async () => {
+    open()
+    mockApi({
+      me: signedIn,
+      repositories: () => new Response(JSON.stringify([REPOSITORY])),
+      sync: () => new Response(JSON.stringify({ ...SYNC_RUN, stats: { truncated: ['page cap'] } })),
+    })
+    renderWithClient(<App />)
+    expect(await screen.findByText(/only part of the history was read/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /sync now/i })).not.toBeInTheDocument()
+  })
+
+  it.each(['partial', 'failed'])('restores %s latest sync on detail reload', async (status) => {
+    open()
+    const run = {
+      ...SYNC_RUN,
+      status: status === 'failed' ? 'failed' : 'succeeded',
+      error: 'Saved failure',
+      stats: { truncated: status === 'partial' ? ['page cap'] : [] },
+    }
+    mockApi({ me: signedIn, syncRuns: () => new Response(JSON.stringify([run])) })
+    renderWithClient(<App />)
+    expect(
+      await screen.findByText(
+        status === 'failed' ? /Last sync failed: Saved failure/ : /Partial read:/
+      )
+    ).toBeInTheDocument()
   })
 })

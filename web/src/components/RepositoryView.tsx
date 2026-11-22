@@ -1,7 +1,8 @@
+import { isAccessDenied } from '../hooks/protectedData'
 import { useState } from 'react'
 
 import { useOverview } from '../hooks/useOverview'
-import { useSyncOnOpen } from '../hooks/useRepositories'
+import { useSyncHistory, useSyncOnOpen } from '../hooks/useRepositories'
 import { DEFAULT_DAYS } from '../hooks/usePrefetchRepository'
 import { ApiError } from '../lib/api'
 import { WINDOW_CHOICES } from '../lib/metrics'
@@ -23,6 +24,10 @@ import { SummarySkeleton } from './Placeholders'
 export default function RepositoryView({ repositoryId }: { repositoryId: number }) {
   const [days, setDays] = useState<number>(DEFAULT_DAYS)
   const overview = useOverview(repositoryId)
+  // The last saved run, so a failed or partial sync is still reported after a
+  // reload. Hidden when access is denied, so a 404 page shows no stale status.
+  const history = useSyncHistory(repositoryId)
+  const saved = isAccessDenied(history.error) ? undefined : history.data?.[0]
   // Everything below the dashboard is off screen when the page opens; build it a frame later.
   const below = useAfterFirstPaint()
 
@@ -34,6 +39,20 @@ export default function RepositoryView({ repositoryId }: { repositoryId: number 
         </a>
         <SyncStatus repositoryId={repositoryId} />
       </div>
+
+      {saved?.status === 'failed' && (
+        <p role="alert" className="glass px-5 py-3 text-sm text-red-800">
+          Last sync failed: {saved.error}
+        </p>
+      )}
+      {saved?.status === 'succeeded' && (saved.stats.truncated?.length ?? 0) > 0 && (
+        <p role="status" className="text-sm text-amber-900">
+          Partial read: some history was not read because a limit was reached.
+        </p>
+      )}
+      {history.isError && !isAccessDenied(history.error) && (
+        <p role="alert">Could not load the latest sync status.</p>
+      )}
 
       {overview.isPending && (
         <>

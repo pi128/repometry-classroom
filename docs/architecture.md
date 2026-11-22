@@ -171,3 +171,25 @@ Built in Phase 2 against measurements taken first; the numbers are in
   processor that removes token-shaped strings and sensitive keys from every
   record, including records emitted by third-party libraries through the standard
   library. See `api/app/logging.py`.
+
+REST transport errors use the same bounded retry policy as retryable HTTP
+responses, then raise `RetriesExhaustedError` with no HTTP status. The scheduler
+isolates unexpected per-repository sync failures and continues the batch; task
+cancellation still propagates.
+Hub and repository lists reuse the fifteen-minute visibility cache. Fresh positive
+and negative decisions spend no GitHub requests. Expired decisions are checked
+sequentially, once per repository per TTL, before aggregate history is served;
+GitHub404 hides the repository and a later successful check restores it. This
+bounded fanout preserves healthy repositories without trusting expired access.
+A GitHub401 clears all user sessions and ciphertext and expires the browser
+cookie. Other upstream failures return a recoverable502 asking the user to retry,
+without ending the session or returning historical data under stale authorization.
+Repository identity is the immutable GitHub node ID. On refreshed access checks,
+an owner/name response for a different node denies access to the stored
+repository and is not upserted. Sync rejects that response before ingesting any
+other resources. A same-node rename or transfer updates the stored location and
+retains the existing history. Positive cached access remains subject to its TTL.
+
+Metadata fetches validate node identity inside a database savepoint. A mismatched
+or missing node ID rolls back the response’s ETag before access denial or sync
+failure is committed, so a later 304 cannot authorize the replacement identity.

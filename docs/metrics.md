@@ -296,3 +296,7 @@ flagged rather than dropped, so excluding them stays a metric decision.
 **Bots are flagged, not filtered.** `github_actors.is_bot` comes from GitHub's own
 typing. Excluding them from review participation is a metric decision, and the
 configurable list the brief asks for layers on top of the flag.
+
+Windows whose UTC normalization or default 90-day start exceeds Python’s
+representable dates return HTTP 422. Valid windows in the final calendar week
+remain supported without advancing the bucket iterator beyond year 9999.

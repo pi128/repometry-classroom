@@ -1,14 +1,19 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { protectedData, permittedPreviousData } from './protectedData'
+import { refreshOptions } from './refresh'
+import { useQuery } from '@tanstack/react-query'
 
 import { fetchMetrics } from '../lib/api'
 import { REPOSITORY_DATA_FRESH_MS } from './usePrefetchRepository'
 
 export function useMetrics(id: number, days: number) {
-  return useQuery({
-    queryKey: ['metrics', id, days],
-    queryFn: () => fetchMetrics(id, days),
-    placeholderData: keepPreviousData,
-    retry: false,
-    staleTime: REPOSITORY_DATA_FRESH_MS,
-  })
+  return protectedData(
+    useQuery({
+      ...refreshOptions,
+      queryKey: ['metrics', id, days],
+      queryFn: ({ signal }) => fetchMetrics(id, days, undefined, signal),
+      placeholderData: permittedPreviousData,
+      retry: false,
+      staleTime: REPOSITORY_DATA_FRESH_MS,
+    })
+  )
 }

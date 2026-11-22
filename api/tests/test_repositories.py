@@ -403,3 +403,38 @@ async def test_failing_suggestions_do_not_block_typing_a_name_in(
     response = await client.get("/api/repositories/suggestions")
     assert response.status_code == 200
     assert response.json() == []
+
+
+@respx.mock
+async def test_reused_name_does_not_grant_access_to_original_repository(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    mock_sign_in()
+    await sign_in(client)
+    route = respx.get("https://api.github.com/repos/encode/httpx").respond(200, json=repo_payload())
+    created = (
+        await client.post("/api/repositories", json={"owner": "encode", "name": "httpx"})
+    ).json()
+    await db_session.execute(
+        text("UPDATE repository_access SET verified_at = :t"),
+        {"t": datetime.now(UTC) - ACCESS_TTL - timedelta(minutes=1)},
+    )
+    replacement = {**repo_payload(), "node_id": "R_replacement"}
+    route.respond(200, json=replacement, headers={"etag": '"replacement"'})
+    response = await client.get(f"/api/repositories/{created['id']}")
+    assert response.status_code == 404
+    assert await db_session.scalar(text("SELECT count(*) FROM repositories")) == 1
+    assert await db_session.scalar(text("SELECT has_access FROM repository_access")) is False
+    await db_session.execute(
+        text("UPDATE repository_access SET verified_at = :t"),
+        {"t": datetime.now(UTC) - ACCESS_TTL - timedelta(minutes=1)},
+    )
+
+    def conditional_replacement(request: httpx.Request) -> httpx.Response:
+        if request.headers.get("if-none-match") == '"replacement"':
+            return httpx.Response(304)
+        return httpx.Response(200, json=replacement, headers={"etag": '"replacement"'})
+
+    route.mock(side_effect=conditional_replacement)
+    assert (await client.get(f"/api/repositories/{created['id']}")).status_code == 404
+    assert await db_session.scalar(text("SELECT has_access FROM repository_access")) is False

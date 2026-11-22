@@ -52,31 +52,13 @@ export default function ActivityPanels({
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
-/**
- * The API's grid is in UTC; shift it by the viewer's offset so "9am" means
- * their 9am. Whole hours only: the rare half-hour zones round to the nearest.
- */
-function toLocal(grid: number[][]): number[][] {
-  const shift = Math.round(-new Date().getTimezoneOffset() / 60)
-  const local = Array.from({ length: 7 }, () => Array<number>(24).fill(0))
-  grid.forEach((row, d) =>
-    row.forEach((count, h) => {
-      const at = d * 24 + h + shift
-      const wrapped = ((at % 168) + 168) % 168
-      const target = local[Math.floor(wrapped / 24)]
-      if (target) target[wrapped % 24] = (target[wrapped % 24] ?? 0) + count
-    })
-  )
-  return local
-}
-
 const hourLabel = (h: number) =>
   h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`
 
 function CommitPatterns({ commits }: { commits: ActivityReport['commits'] }) {
   const p = chartPalette(useTheme().theme)
   const animate = !prefersReducedMotion()
-  const grid = toLocal(commits.grid)
+  const grid = commits.grid
   const max = Math.max(1, ...grid.flat())
   let busiest = { d: 0, h: 0, n: 0 }
   grid.forEach((row, d) =>
@@ -101,13 +83,13 @@ function CommitPatterns({ commits }: { commits: ActivityReport['commits'] }) {
       </ul>
 
       <h3 className="mt-5 text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">
-        When commits happen (your time)
+        When commits happen (UTC)
       </h3>
       <div
         role="img"
         aria-label={
           commits.total
-            ? `Most commits land on ${DAYS[busiest.d]} around ${hourLabel(busiest.h)}.`
+            ? `Most commits land on ${DAYS[busiest.d]} around ${hourLabel(busiest.h)} UTC.`
             : 'No commits in this window.'
         }
         className="mt-2 overflow-x-auto"
@@ -121,7 +103,7 @@ function CommitPatterns({ commits }: { commits: ActivityReport['commits'] }) {
               {row.map((n, h) => (
                 <span
                   key={h}
-                  title={`${DAYS[d]} ${hourLabel(h)}: ${n} commit${n === 1 ? '' : 's'}`}
+                  title={`${DAYS[d]} ${hourLabel(h)} UTC: ${n} commit${n === 1 ? '' : 's'}`}
                   className="enter h-4 rounded-[4px]"
                   style={{
                     ...stagger(Math.floor((d * 24 + h) / 12)),

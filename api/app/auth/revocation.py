@@ -19,9 +19,11 @@ in again picks up exactly where they left off.
 from datetime import UTC, datetime, timedelta
 
 import structlog
+from fastapi import HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.cookies import clear_session_cookie
 from app.auth.github import GithubToken, refresh_access_token
 from app.auth.sessions import end_all_sessions_for_user
 from app.config import Settings, get_settings
@@ -91,6 +93,7 @@ async def resolve_token(
     from app.crypto import TokenDecryptionError, decrypt_token
 
     if user.access_token_encrypted is None:
+        await revoke_local_access(session, user, reason="missing_token")
         raise NoUsableTokenError("no stored token for this user")
 
     if _due_for_refresh(user, datetime.now(UTC)):
@@ -145,6 +148,17 @@ async def _refresh(session: AsyncSession, user: User, settings: Settings) -> Non
 
 class NoUsableTokenError(RuntimeError):
     """There is no token we can act with. The caller must sign the user out."""
+
+
+def signed_out() -> HTTPException:
+    """401 with an expired cookie attached to the exception response itself."""
+    response = Response()
+    clear_session_cookie(response, get_settings())
+    return HTTPException(
+        status_code=401,
+        detail="Your GitHub authorization was withdrawn. Please sign in again.",
+        headers={"set-cookie": response.headers["set-cookie"]},
+    )
 
 
 class TokenRefreshFailedError(NoUsableTokenError):

@@ -33,8 +33,11 @@ class Window:
     def build(
         cls, since: datetime | None, until: datetime | None, *, now: datetime | None = None
     ) -> Window:
-        end = _utc(until) if until is not None else _utc(now or datetime.now(UTC))
-        start = _utc(since) if since is not None else end - timedelta(days=DEFAULT_DAYS)
+        try:
+            end = _utc(until) if until is not None else _utc(now or datetime.now(UTC))
+            start = _utc(since) if since is not None else end - timedelta(days=DEFAULT_DAYS)
+        except OverflowError as exc:
+            raise WindowError("the window exceeds the supported UTC date range") from exc
         if start >= end:
             raise WindowError("since must be earlier than until")
         if end - start > MAX_SPAN:
@@ -56,6 +59,8 @@ def weeks_in(window: Window) -> list[date]:
     current = first
     while current <= last:
         weeks.append(current)
+        if current == last:
+            break
         current += timedelta(days=7)
     return weeks
 
@@ -68,6 +73,8 @@ def whole_weeks(window: Window) -> tuple[datetime, datetime] | None:
     """
     since, until = window.since, window.until
     monday = datetime.combine(week_start(since), datetime.min.time(), tzinfo=UTC)
+    if (until - monday) < timedelta(days=7) and monday != since:
+        return None
     start = monday if monday == since else monday + timedelta(days=7)
     end = datetime.combine(week_start(until), datetime.min.time(), tzinfo=UTC)
     return (start, end) if start < end else None

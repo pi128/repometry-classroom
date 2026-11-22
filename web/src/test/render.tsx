@@ -16,6 +16,7 @@ interface RouteResponses {
   repositories?: Response | (() => Response)
   suggestions?: Response
   addRepository?: Response | (() => Response)
+  syncRuns?: Response | (() => Response)
   sync?: Response | (() => Response)
   metrics?: Response | (() => Response)
   overview?: Response | (() => Response)
@@ -58,6 +59,9 @@ export function mockApi(routes: RouteResponses) {
     }
     if (url.includes('/metrics')) {
       return pick(routes.metrics, new Response(JSON.stringify(METRICS_REPORT)))
+    }
+    if (url.includes('/syncs')) {
+      return pick(routes.syncRuns, new Response(JSON.stringify([])))
     }
     if (url.includes('/sync')) {
       return pick(routes.sync, new Response(JSON.stringify(SYNC_RUN), { status: 200 }))
@@ -194,6 +198,7 @@ const person = (
   merged: number,
   reviews: number
 ) => ({
+  id: `test-${login}`,
   login,
   avatar_url: null,
   email_only: false,

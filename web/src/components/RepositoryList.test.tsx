@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import App from '../App'
-import { REPOSITORY, SIGNED_IN, mockApi, renderWithClient } from '../test/render'
+import { REPOSITORY, SIGNED_IN, SYNC_RUN, mockApi, renderWithClient } from '../test/render'
 
 const signedIn = () => new Response(JSON.stringify(SIGNED_IN))
 
@@ -35,6 +35,28 @@ describe('repository list', () => {
     })
     renderWithClient(<App />)
     expect(await screen.findByText(/1 hour ago/i)).toBeInTheDocument()
+  })
+
+  it.each(['failed', 'partial'])('restores %s sync state on initial load', async (status) => {
+    const latest_sync = {
+      ...SYNC_RUN,
+      status: status === 'failed' ? 'failed' : 'succeeded',
+      error: 'Saved failure',
+      stats: { truncated: status === 'partial' ? ['page cap'] : [] },
+    }
+    mockApi({
+      me: signedIn,
+      repositories: new Response(
+        JSON.stringify([{ ...REPOSITORY, last_synced_at: new Date().toISOString(), latest_sync }])
+      ),
+    })
+    renderWithClient(<App />)
+    expect(
+      await screen.findByText(
+        status === 'failed' ? /Last sync failed: Saved failure/ : /Partial read:/
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Up to date')).not.toBeInTheDocument()
   })
 
   it('has no sync button, because syncing is automatic', async () => {

@@ -475,3 +475,30 @@ async def test_an_unconditional_read_sends_no_etag_but_stores_the_new_one(
         await fetcher.get("/repos/encode/httpx/contributors", conditional=False)
     assert "if-none-match" not in route.calls[0].request.headers
     assert await store.get(url_cache_key(url)) == STRONG
+
+
+@pytest.mark.parametrize("failure", [httpx.ReadTimeout, httpx.ConnectError])
+@respx.mock
+async def test_transport_failure_has_bounded_retries(
+    db_session: AsyncSession, failure: type[httpx.TransportError]
+) -> None:
+    repo = await make_repo(db_session)
+    sleeper = RecordingSleeper()
+    route = respx.get("https://api.github.com/repos/encode/httpx").mock(
+        side_effect=failure("offline")
+    )
+    async with httpx.AsyncClient() as http:
+        fetcher = RestFetcher(
+            http=http,
+            token="t",
+            budget=RateLimitBudget(floor=500),
+            store=EtagStore(db_session, repo.id),
+            policy=RetryPolicy(max_attempts=3),
+            sleeper=sleeper,
+        )
+        with pytest.raises(RetriesExhaustedError) as error:
+            await fetcher.get("/repos/encode/httpx")
+    assert error.value.attempts == 3
+    assert error.value.last_status is None
+    assert route.call_count == 3
+    assert len(sleeper.slept) == 2
