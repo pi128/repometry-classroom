@@ -502,3 +502,94 @@ async def test_transport_failure_has_bounded_retries(
     assert error.value.last_status is None
     assert route.call_count == 3
     assert len(sleeper.slept) == 2
+
+
+# --- renamed repositories ---------------------------------------------------
+# GitHub answers a renamed or transferred repository's old path with a 301 to
+# /repositories/{id}. Its docs say clients should follow it. The fetcher used to
+# treat the 301 as a failure, which showed up as "GitHub could not be reached".
+
+
+@respx.mock
+async def test_a_renamed_repository_is_followed_to_its_new_location(
+    db_session: AsyncSession,
+) -> None:
+    repo = await make_repo(db_session)
+    old = respx.get("https://api.github.com/repos/encode/httpx/issues").mock(
+        return_value=httpx.Response(
+            301,
+            headers={
+                "location": "https://api.github.com/repositories/123/issues?state=all",
+                **limit_headers(),
+            },
+        )
+    )
+    new = respx.get("https://api.github.com/repositories/123/issues").mock(
+        return_value=httpx.Response(200, json=[{"number": 1}], headers=limit_headers())
+    )
+
+    async with httpx.AsyncClient() as http:
+        fetcher = RestFetcher(
+            http=http,
+            token="t",
+            budget=RateLimitBudget(floor=500),
+            store=EtagStore(db_session, repo.id),
+            sleeper=RecordingSleeper(),
+        )
+        result = await fetcher.get("/repos/encode/httpx/issues", params={"state": "all"})
+
+    assert result.payload == [{"number": 1}]
+    assert old.call_count == 1
+    assert new.call_count == 1
+    assert new.calls[0].request.url.params["state"] == "all"
+    assert new.calls[0].request.headers["authorization"] == "Bearer t"
+
+
+@respx.mock
+async def test_a_redirect_off_github_is_refused_and_the_token_is_not_sent(
+    db_session: AsyncSession,
+) -> None:
+    repo = await make_repo(db_session)
+    respx.get("https://api.github.com/repos/encode/httpx").mock(
+        return_value=httpx.Response(
+            301, headers={"location": "https://evil.example/steal", **limit_headers()}
+        )
+    )
+    elsewhere = respx.get("https://evil.example/steal").mock(return_value=httpx.Response(200))
+
+    async with httpx.AsyncClient() as http:
+        fetcher = RestFetcher(
+            http=http,
+            token="t",
+            budget=RateLimitBudget(floor=500),
+            store=EtagStore(db_session, repo.id),
+            sleeper=RecordingSleeper(),
+        )
+        with pytest.raises(GithubError, match="redirect"):
+            await fetcher.get("/repos/encode/httpx")
+
+    assert elsewhere.call_count == 0
+
+
+@respx.mock
+async def test_a_redirect_loop_stops(db_session: AsyncSession) -> None:
+    repo = await make_repo(db_session)
+    loop = respx.get("https://api.github.com/repos/encode/httpx").mock(
+        return_value=httpx.Response(
+            301,
+            headers={"location": "https://api.github.com/repos/encode/httpx", **limit_headers()},
+        )
+    )
+
+    async with httpx.AsyncClient() as http:
+        fetcher = RestFetcher(
+            http=http,
+            token="t",
+            budget=RateLimitBudget(floor=500),
+            store=EtagStore(db_session, repo.id),
+            sleeper=RecordingSleeper(),
+        )
+        with pytest.raises(GithubError, match="redirect"):
+            await fetcher.get("/repos/encode/httpx")
+
+    assert loop.call_count <= 4

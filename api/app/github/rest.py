@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from random import Random
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 import structlog
@@ -113,6 +114,7 @@ class RestFetcher:
         self._require_budget(interactive=interactive)
 
         attempt = 0
+        redirects = 0
         while True:
             attempt += 1
             # `params=None`, never `params={}`. httpx treats an empty mapping as
@@ -139,6 +141,18 @@ class RestFetcher:
             # anything else -- including on a 304 and on an error, both of which
             # carry the full header set.
             self._budget.observe_rest(response.headers)
+
+            if response.status_code in _REDIRECTS:
+                # A renamed or transferred repository: GitHub points the old
+                # path at /repositories/{id} and asks clients to follow it.
+                # Only ever to the API host, so the token never leaves GitHub,
+                # and only a few hops, so a loop cannot spin forever. A redirect
+                # is not a failure, so it does not use up a retry attempt.
+                url, params = _follow(url, params, response, redirects)
+                redirects += 1
+                attempt -= 1
+                log.info("github_redirect_followed", status=response.status_code, url=url)
+                continue
 
             if response.status_code == httpx.codes.NOT_MODIFIED:
                 await self._store.touch(key)
@@ -194,3 +208,28 @@ class RestFetcher:
             f"REST budget below the floor; refills in {pause:.0f}s",
             retry_at=datetime.now(UTC).timestamp() + pause,
         )
+
+
+_REDIRECTS = frozenset({301, 302, 307, 308})
+_MAX_REDIRECTS = 3
+
+
+def _follow(
+    url: str,
+    params: Mapping[str, Any] | None,
+    response: httpx.Response,
+    redirects: int,
+) -> tuple[str, Mapping[str, Any] | None]:
+    """Where a GitHub redirect points, if it is safe to go there."""
+    if redirects >= _MAX_REDIRECTS:
+        raise GithubError(f"GET {url}: too many redirects")
+    location = response.headers.get("location")
+    if not location:
+        raise GithubError(f"GET {url}: redirect without a location")
+    target = urljoin(url, location)
+    parts = urlsplit(target)
+    if parts.scheme != "https" or parts.netloc != urlsplit(API_BASE).netloc:
+        raise GithubError(f"GET {url}: refused a redirect away from the GitHub API")
+    # GitHub's Location keeps the query string; only resend our parameters
+    # when it does not, so they are never doubled.
+    return target, (None if parts.query else params)

@@ -31,6 +31,21 @@ export default function RepositoryView({ repositoryId }: { repositoryId: number 
   // Everything below the dashboard is off screen when the page opens; build it a frame later.
   const below = useAfterFirstPaint()
 
+  // An unknown repository is one problem, not one per section: say it once and
+  // leave out the sections that would each repeat the same 404.
+  if (overview.error instanceof ApiError && overview.error.status === 404) {
+    return (
+      <div id="overview" className="scroll-mt-24 space-y-8">
+        <a href="/" className="btn-glass px-4 py-1.5 text-sm">
+          &larr; All repositories
+        </a>
+        <p role="alert" className="glass px-5 py-3 text-sm text-red-800">
+          Repository not found, or not visible to you.
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div id="overview" className="scroll-mt-24 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">

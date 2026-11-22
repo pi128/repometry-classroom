@@ -139,3 +139,26 @@ describe('detail sync completeness', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('an unknown repository', () => {
+  it('says it was not found once, not once per section', async () => {
+    open()
+    const notFound = () =>
+      new Response(JSON.stringify({ detail: 'Unknown repository' }), { status: 404 })
+    mockApi({
+      me: signedIn,
+      overview: notFound,
+      metrics: notFound,
+      activity: notFound,
+      contributors: notFound,
+      syncRuns: notFound,
+    })
+    renderWithClient(<App />)
+
+    expect(await screen.findByText(/not found, or not visible to you/i)).toBeInTheDocument()
+    // Let the other sections settle before counting.
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(screen.getAllByText(/not found, or not visible to you/i)).toHaveLength(1)
+    expect(screen.queryAllByRole('alert')).toHaveLength(1)
+  })
+})
