@@ -1,11 +1,18 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { cloneElement, createElement, type ReactElement } from 'react'
 import { afterEach, vi } from 'vitest'
 
 afterEach(() => {
   cleanup()
 })
+
+// Many tests render the whole <App /> and wait for a panel with findBy*. The
+// default wait is one second, and the first test in a cold worker can take
+// longer than that to render, so those tests failed now and then on a busy
+// machine. A longer ceiling costs nothing when a test passes: findBy* returns
+// as soon as the element appears.
+configure({ asyncUtilTimeout: 5000 })
 
 // jsdom has no ResizeObserver, which Recharts' ResponsiveContainer needs. A no-op
 // is enough: jsdom has no layout, so the chart renders at 0x0 either way.
