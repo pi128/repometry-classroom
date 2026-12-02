@@ -25,8 +25,8 @@ your pull request.
 | Web page | `web/src/components/RepositoryView.tsx`, `RepoSummary.tsx`, `LanguageBar.tsx` | The repository page now shows the summary card and the language bar above the metrics |
 | Tests | `api/tests/test_snapshot_sync.py`, `test_contributors.py`, `test_overview_endpoint.py`, `web/src/components/RepositoryView.test.tsx` | All passing; `make check` is green |
 
-The full design is in `docs/superpowers/specs/2026-10-09-phase-4-repository-overview-design.md`.
-Read its **API** and **Web** sections before starting a web item.
+The rules for every overview field are in `docs/metrics.md`, under "Repository overview".
+Read that section before starting a web item.
 
 ---
 
@@ -206,8 +206,7 @@ Start after Item A is merged.
 1. In `README.md`, where it describes what the app shows, add one paragraph: the repository
    page now has a summary, a language bar and contributors (in the window and all time), and the
    demo data includes them.
-2. In the design doc (`docs/superpowers/specs/2026-10-09-phase-4-repository-overview-design.md`),
-   change the status line to say it is implemented.
+2. In `docs/metrics.md`, make sure the "Repository overview" section matches what was built.
 3. Read the README top to bottom as a new teammate would and fix anything unclear or out of date
    (for example, the README's environment-variable table still lists `SESSION_SECRET`, which the
    app no longer uses, and is missing `BOT_LOGINS`, `FRONTEND_URL` and `GITHUB_CALLBACK_URL`).
