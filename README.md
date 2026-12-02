@@ -1,4 +1,4 @@
-# SP-29 Blue, GitHub Analyzer (RepoMetry)
+# SP-29, GitHub Analyzer (RepoMetry)
 
 A read-only dashboard that consolidates pull-request metrics, issue lifecycle data,
 commit frequency, and code review velocity for GitHub repositories, so a team lead
@@ -8,7 +8,7 @@ CS 4850 Section 02 Senior Project, Fall 2026, Kennesaw State University.
 Instructor: Sharon Perry.
 
 - Project website: <https://repometry.github.io>
-- Final report (PDF): <https://repometry.github.io/docs/SP-29-Blue-GitHubAnalyzer-FinalReport.pdf>
+- Final report (PDF): <https://repometry.github.io/docs/SP-29-GitHubAnalyzer-FinalReport.pdf>
 
 **This application never writes to GitHub.** No issues, no comments, no merges.
 
@@ -293,7 +293,7 @@ docs/    architecture, metric definitions, test plan, decision records
 
 ## Team
 
-SP-29 Blue, GitHub Analyzer (RepoMetry)
+SP-29, GitHub Analyzer (RepoMetry)
 
 | Name | Role |
 |---|---|
