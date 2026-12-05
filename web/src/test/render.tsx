@@ -23,9 +23,6 @@ interface RouteResponses {
   contributors?: Response | (() => Response)
   activity?: Response | (() => Response)
   hub?: Response | (() => Response)
-  courses?: Response | (() => Response)
-  courseHub?: Response | (() => Response)
-  courseImport?: Response | (() => Response)
 }
 
 function pick(value: Response | (() => Response) | undefined, fallback: Response): Response {
@@ -47,15 +44,6 @@ export function mockApi(routes: RouteResponses) {
     calls.push(`${init?.method ?? 'GET'} ${url}`)
     if (url.includes('/api/me')) {
       return pick(routes.me, new Response('', { status: 401 }))
-    }
-    if (url.includes('/api/courses/') && url.includes('/import')) {
-      return pick(routes.courseImport, new Response(JSON.stringify({ added: 0, results: [] })))
-    }
-    if (url.includes('/api/courses/') && url.includes('/hub')) {
-      return pick(routes.courseHub, new Response(JSON.stringify({}), { status: 404 }))
-    }
-    if (url.includes('/api/courses')) {
-      return pick(routes.courses, new Response(JSON.stringify([])))
     }
     if (url.includes('/overview')) {
       return pick(routes.overview, new Response(JSON.stringify(OVERVIEW)))

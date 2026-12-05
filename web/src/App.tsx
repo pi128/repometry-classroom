@@ -2,8 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 
 import AddRepository from './components/AddRepository'
 import AuthNotice from './components/AuthNotice'
-import ClassesPanel from './components/ClassesPanel'
-import ClassView from './components/ClassView'
 import HubOverview from './components/HubOverview'
 import RepositoryList from './components/RepositoryList'
 import RepositoryView from './components/RepositoryView'
@@ -14,7 +12,7 @@ import { fetchHealth } from './lib/api'
 import { COURSE, TEAM } from './lib/credits'
 import ThemeProvider from './components/ThemeProvider'
 import { stagger } from './lib/motion'
-import { useClassParam, useInAppLinks, useRepoParam } from './lib/navigation'
+import { useInAppLinks, useRepoParam } from './lib/navigation'
 import { useTheme } from './lib/theme'
 
 /**
@@ -36,16 +34,11 @@ export default function App() {
 function Shell() {
   const { data: me, isPending, isError, error } = useMe()
   const metricsFor = useRepoParam()
-  const classFor = useClassParam()
   useInAppLinks()
 
   return (
     <div className="mx-auto flex min-h-screen max-w-[1440px] gap-6 p-4 text-stone-900 sm:p-6">
-      <Sidebar
-        signedIn={Boolean(me) || isPending}
-        repoOpen={metricsFor !== null}
-        classOpen={metricsFor === null && classFor !== null}
-      />
+      <Sidebar signedIn={Boolean(me) || isPending} repoOpen={metricsFor !== null} />
 
       <div className="min-w-0 flex-1">
         <div className="page-fade sticky top-0 z-10 -mx-2 -mt-4 px-2 pt-4 pb-3 sm:-mt-6 sm:pt-6">
@@ -55,11 +48,7 @@ function Shell() {
               <span className="text-base font-semibold tracking-tight">RepoMetry</span>
             </a>
             <p className={me ? 'hidden text-sm text-stone-500 lg:block' : 'hidden'}>
-              {metricsFor !== null
-                ? 'Repositories / Dashboard'
-                : classFor !== null
-                  ? 'Classes'
-                  : 'Repositories'}
+              {metricsFor !== null ? 'Repositories / Dashboard' : 'Repositories'}
             </p>
             <div className="flex items-center gap-3">
               <ThemeSwitch />
@@ -69,7 +58,7 @@ function Shell() {
         </div>
 
         <main
-          key={metricsFor ?? (classFor !== null ? `class-${classFor}` : 'list')}
+          key={metricsFor ?? 'list'}
           className="enter py-8"
           style={{ animationDuration: '500ms' }}
         >
@@ -91,9 +80,7 @@ function Shell() {
 
           {me && metricsFor !== null && <RepositoryView repositoryId={metricsFor} />}
 
-          {me && metricsFor === null && classFor !== null && <ClassView courseId={classFor} />}
-
-          {me && metricsFor === null && classFor === null && (
+          {me && metricsFor === null && (
             <div className="space-y-6">
               <h2
                 className="enter text-3xl font-semibold tracking-tight sm:text-4xl"
@@ -105,7 +92,6 @@ function Shell() {
               <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
                 <RepositoryList />
                 <div className="space-y-6">
-                  <ClassesPanel />
                   <AddRepository />
                   <p className="px-2 text-xs leading-relaxed text-stone-600">
                     Repositories sync on their own: right after you add one, then every hour.
@@ -126,15 +112,7 @@ function Shell() {
 }
 
 /** Navigation that only names places that exist: the list, and the open repository's sections. */
-function Sidebar({
-  signedIn,
-  repoOpen,
-  classOpen,
-}: {
-  signedIn: boolean
-  repoOpen: boolean
-  classOpen: boolean
-}) {
+function Sidebar({ signedIn, repoOpen }: { signedIn: boolean; repoOpen: boolean }) {
   // Signed out there is nowhere to go yet; an empty rail beside the sign-in card only adds noise.
   if (!signedIn) return null
   const item = (active: boolean) =>
@@ -158,7 +136,7 @@ function Sidebar({
           <p className="px-3 pb-1 text-[11px] font-semibold tracking-[0.14em] text-stone-400 uppercase">
             Main
           </p>
-          <a href="/" className={item(!repoOpen && !classOpen)}>
+          <a href="/" className={item(!repoOpen)}>
             <Icon d="M4 5h16M4 12h16M4 19h10" /> Repositories
           </a>
           {repoOpen && (
