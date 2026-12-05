@@ -18,10 +18,9 @@ from app.db import get_session
 from app.github.deps import get_http
 from app.metrics.activity import commit_patterns, issue_lifecycle
 from app.metrics.bots import bot_logins
-from app.metrics.contributors import ContributorsReport, contributors_report
+from app.metrics.contributors import contributors_report
 from app.metrics.service import MetricResult, compute_all
 from app.metrics.window import Window, WindowError
-from app.models import Repository
 from app.routers.repositories import visible_repositories
 
 router = APIRouter(prefix="/api", tags=["hub"])
@@ -75,32 +74,6 @@ def _figure(result: MetricResult) -> FigureOut:
     return FigureOut(median=summary.median if shown else None, n=summary.n)
 
 
-async def hub_row(
-    db: AsyncSession, repo: Repository, window: Window, logins: frozenset[str]
-) -> tuple[HubRepositoryOut, ContributorsReport]:
-    """One repository's hub figures, and the people behind them."""
-    results = {r.key: r for r in await compute_all(db, repo.id, window, logins)}
-    commits = await commit_patterns(db, repo.id, window, logins)
-    issues = await issue_lifecycle(db, repo.id, window, logins)
-    people = await contributors_report(db, repo.id, window, logins)
-    row = HubRepositoryOut(
-        id=repo.id,
-        owner=repo.owner,
-        name=repo.name,
-        last_synced_at=repo.last_synced_at,
-        cycle_time=_figure(results["cycle_time"]),
-        time_to_first_review=_figure(results["time_to_first_review"]),
-        merged_prs=results["cycle_time"].summary.n,
-        merged_unreviewed=results["time_to_first_review"].counts.get("merged_unreviewed", 0),
-        commits=commits.total,
-        issues_opened=issues.opened,
-        issues_closed=issues.closed,
-        issues_open=issues.open_now,
-        people=len(people.people),
-    )
-    return row, people
-
-
 @router.get("/hub", response_model=HubOut)
 async def get_hub(
     user_session: RequiredSession,
@@ -118,9 +91,31 @@ async def get_hub(
     rows: list[HubRepositoryOut] = []
     everyone: set[str] = set()
     for repo in await visible_repositories(db, user_session, http):
-        row, people = await hub_row(db, repo, window, logins)
-        everyone |= {p.identity for p in people.people}
-        rows.append(row)
+        results = {r.key: r for r in await compute_all(db, repo.id, window, logins)}
+        commits = await commit_patterns(db, repo.id, window, logins)
+        issues = await issue_lifecycle(db, repo.id, window, logins)
+        people = await contributors_report(db, repo.id, window, logins)
+        names = {p.identity for p in people.people}
+        everyone |= names
+        rows.append(
+            HubRepositoryOut(
+                id=repo.id,
+                owner=repo.owner,
+                name=repo.name,
+                last_synced_at=repo.last_synced_at,
+                cycle_time=_figure(results["cycle_time"]),
+                time_to_first_review=_figure(results["time_to_first_review"]),
+                merged_prs=results["cycle_time"].summary.n,
+                merged_unreviewed=results["time_to_first_review"].counts.get(
+                    "merged_unreviewed", 0
+                ),
+                commits=commits.total,
+                issues_opened=issues.opened,
+                issues_closed=issues.closed,
+                issues_open=issues.open_now,
+                people=len(names),
+            )
+        )
 
     return HubOut(
         since=window.since,
