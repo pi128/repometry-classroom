@@ -1,4 +1,5 @@
-import { screen } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
+import { focusManager } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -35,6 +36,31 @@ async function openRepository(lastSyncedAt: string | null, sync?: () => Response
 }
 
 describe('opening a repository', () => {
+  it('refreshes the page when a sync it did not start finishes', async () => {
+    // The first sync after adding runs in the background; the page only sees it
+    // as last_synced_at appearing on the polled list.
+    let synced: string | null = null
+    const repositories = () =>
+      new Response(JSON.stringify([{ ...REPOSITORY, last_synced_at: synced }]))
+    const { calls } = mockApi({ me: signedIn, repositories })
+    const user = userEvent.setup()
+    renderWithClient(<App />)
+    await user.click(await screen.findByRole('link', { name: /view metrics/i }))
+    await screen.findByRole('heading', { name: 'pydantic/pydantic' })
+    const overviewsBefore = calls.filter((c) => c.includes('/overview')).length
+
+    synced = new Date().toISOString()
+    act(() => {
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+    })
+
+    await waitFor(() =>
+      expect(calls.filter((c) => c.includes('/overview')).length).toBeGreaterThan(overviewsBefore)
+    )
+    focusManager.setFocused(undefined)
+  })
+
   it('syncs it with GitHub, once', async () => {
     const anHourAgo = new Date(Date.now() - 3600_000).toISOString()
     const { calls } = await openRepository(anHourAgo)

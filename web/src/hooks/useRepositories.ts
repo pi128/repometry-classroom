@@ -97,6 +97,22 @@ export function useSyncOnOpen(repositoryId: number) {
   const startedFor = useRef<number | null>(null)
   const { mutate } = sync
 
+  // A sync that finishes on the server without this page's own mutation (the
+  // first sync after adding, a scheduled one, or one that was already running
+  // when the page's sync was turned away) shows up only as a new
+  // last_synced_at on the polled list. When it moves, refetch everything the
+  // page shows; otherwise the summary keeps saying "never synced" until a reload.
+  const queryClient = useQueryClient()
+  const syncedAt = repository?.last_synced_at
+  const seenSyncedAt = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    if (syncedAt === undefined) return
+    if (seenSyncedAt.current !== undefined && seenSyncedAt.current !== syncedAt) {
+      void refreshDashboard(queryClient)
+    }
+    seenSyncedAt.current = syncedAt
+  }, [syncedAt, queryClient])
+
   useEffect(() => {
     if (!repository || startedFor.current === repositoryId) return
     startedFor.current = repositoryId
