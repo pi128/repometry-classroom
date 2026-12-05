@@ -197,15 +197,20 @@ async def list_repositories(
     return result
 
 
-@router.post("", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
-async def add_repository(
-    body: AddRepositoryIn,
+async def add_public_repository(
+    db: AsyncSession,
+    http: httpx.AsyncClient,
     user_session: RequiredSession,
-    db: Annotated[AsyncSession, Depends(get_session)],
-    http: Annotated[httpx.AsyncClient, Depends(get_http)],
-    background: BackgroundTasks,
-) -> RepositoryOut:
-    token = await _token_or_401(db, user_session)
+    token: str,
+    owner: str,
+    name: str,
+) -> Repository:
+    """Look a repository up on GitHub, store it, and record that this user sees it.
+
+    Raises HTTPException with the message a person should read. Shared by adding
+    one repository and by importing a class list, so both refuse the same things
+    for the same reasons.
+    """
     user = user_session.user
 
     # No repository row exists yet, so there is nothing to scope an ETag cache
@@ -213,11 +218,11 @@ async def add_repository(
     probe = _unscoped_fetcher(http, token, user_id=user.id)
 
     try:
-        result = await probe.get(f"/repos/{body.owner}/{body.name}", interactive=True)
+        result = await probe.get(f"/repos/{owner}/{name}", interactive=True)
     except ResourceNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"{body.owner}/{body.name} does not exist, or is not visible to you.",
+            detail=f"{owner}/{name} does not exist, or is not visible to you.",
         ) from exc
     except TokenRevokedError:
         await revoke_local_access(db, user_session.user, reason="github_401")
@@ -244,6 +249,38 @@ async def add_repository(
     await db.commit()
 
     log.info("repository_added", repository=f"{facts.owner}/{facts.name}", user_id=user.id)
+    return repository
+
+
+async def sync_in_order(repository_ids: list[int], *, http: httpx.AsyncClient) -> None:
+    """Sync several repositories one after another, never concurrently.
+
+    One at a time because they share the importing user's rate limit; the
+    budget floor in `sync_one_repository` stops the run early if it runs low,
+    and the periodic sync picks up whatever is left.
+    """
+    settings = get_settings()
+    for repository_id in repository_ids:
+        await sync_one_repository(
+            repository_id,
+            sessionmaker=get_sessionmaker(),
+            engine=get_engine(),
+            http=http,
+            trigger="initial",
+            settings=settings,
+        )
+
+
+@router.post("", response_model=RepositoryOut, status_code=status.HTTP_201_CREATED)
+async def add_repository(
+    body: AddRepositoryIn,
+    user_session: RequiredSession,
+    db: Annotated[AsyncSession, Depends(get_session)],
+    http: Annotated[httpx.AsyncClient, Depends(get_http)],
+    background: BackgroundTasks,
+) -> RepositoryOut:
+    token = await _token_or_401(db, user_session)
+    repository = await add_public_repository(db, http, user_session, token, body.owner, body.name)
 
     # Sync it straight away, after the response is sent, so the page shows data
     # without anyone pressing "Sync now". Off wherever the scheduler is off
