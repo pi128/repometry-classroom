@@ -68,3 +68,10 @@ export function useInAppLinks(): void {
     return () => document.removeEventListener('click', onClick)
   }, [])
 }
+
+/** The current `?class=` value as a class id, or null when no class is open. */
+export function useClassParam(): number | null {
+  const search = useSyncExternalStore(subscribe, () => window.location.search)
+  const value = new URLSearchParams(search).get('class')
+  return value !== null && /^\d+$/.test(value) ? Number(value) : null
+}

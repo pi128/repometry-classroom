@@ -400,3 +400,115 @@ export async function fetchHub(
   const response = await fetch(url.toString(), { credentials: 'include', signal: signal ?? null })
   return json<HubReport>(response, 'Could not load the overview')
 }
+
+// --- classes -----------------------------------------------------------------
+
+export interface Course {
+  id: number
+  name: string
+  repositories: number
+  created_at: string
+}
+
+export type ImportStatus =
+  'added' | 'already_in_class' | 'invalid' | 'not_found' | 'private' | 'error'
+
+export interface ImportLine {
+  line: number
+  input: string
+  status: ImportStatus
+  message: string | null
+  owner: string | null
+  name: string | null
+  label: string | null
+  repository_id: number | null
+}
+
+export interface ImportReport {
+  added: number
+  results: ImportLine[]
+}
+
+export interface CoursePerson {
+  identity: string
+  login: string
+  avatar_url: string | null
+  email_only: boolean
+  commits: number
+  prs_opened: number
+  prs_merged: number
+  reviews: number
+}
+
+export interface CourseRepository extends HubRepository {
+  label: string | null
+  prs_opened: number
+  reviews: number
+  contributors: CoursePerson[]
+}
+
+export interface CourseHub {
+  course: Course
+  since: string
+  until: string
+  repositories: CourseRepository[]
+  hidden: number
+}
+
+const jsonInit = (method: string, body?: unknown): RequestInit => ({
+  method,
+  credentials: 'include',
+  headers: { 'Content-Type': 'application/json' },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+})
+
+export async function fetchCourses(signal?: AbortSignal): Promise<Course[]> {
+  const response = await fetch(`${API_BASE_URL}/api/courses`, {
+    credentials: 'include',
+    signal: signal ?? null,
+  })
+  return json<Course[]>(response, 'Could not load classes')
+}
+
+export async function createCourse(name: string): Promise<Course> {
+  const response = await fetch(`${API_BASE_URL}/api/courses`, jsonInit('POST', { name }))
+  return json<Course>(response, 'Could not create the class')
+}
+
+export async function renameCourse(id: number, name: string): Promise<Course> {
+  const response = await fetch(`${API_BASE_URL}/api/courses/${id}`, jsonInit('PATCH', { name }))
+  return json<Course>(response, 'Could not rename the class')
+}
+
+export async function deleteCourse(id: number): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/courses/${id}`, jsonInit('DELETE'))
+  if (!response.ok) await json<unknown>(response, 'Could not delete the class')
+}
+
+export async function importToCourse(id: number, text: string): Promise<ImportReport> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/courses/${id}/import`,
+    jsonInit('POST', { text })
+  )
+  return json<ImportReport>(response, 'Import failed')
+}
+
+export async function removeFromCourse(id: number, repositoryId: number): Promise<void> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/courses/${id}/repositories/${repositoryId}`,
+    jsonInit('DELETE')
+  )
+  if (!response.ok) await json<unknown>(response, 'Could not remove the repository')
+}
+
+export async function fetchCourseHub(
+  id: number,
+  days: number,
+  now: Date = new Date(),
+  signal?: AbortSignal
+): Promise<CourseHub> {
+  const url = new URL(`/api/courses/${id}/hub`, API_BASE_URL)
+  url.searchParams.set('since', new Date(now.getTime() - days * 86400_000).toISOString())
+  const response = await fetch(url.toString(), { credentials: 'include', signal: signal ?? null })
+  return json<CourseHub>(response, 'Could not load the class')
+}
