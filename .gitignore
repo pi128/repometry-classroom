@@ -26,3 +26,7 @@ dist/
 
 # Vite/Vitest
 coverage/
+
+# Hosted deployment
+deploy/.env
+deploy/data/

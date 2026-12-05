@@ -1,0 +1,48 @@
+# Hosted RepoMetry Classroom: Postgres, the API, the dashboard behind nginx, and a
+# Cloudflare tunnel. Nothing listens on the host; the tunnel is the only way in.
+# Secrets come from deploy/.env (never committed) -- see deploy/README.md.
+name: repometry
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: repometry
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: repometry
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U repometry"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: { context: .., dockerfile: deploy/Dockerfile.api }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      APP_ENV: prod
+      DATABASE_URL: postgresql+psycopg://repometry:${POSTGRES_PASSWORD}@db:5432/repometry
+      CORS_ORIGINS: https://${PUBLIC_HOST}
+      FRONTEND_URL: https://${PUBLIC_HOST}
+      GITHUB_CALLBACK_URL: https://${PUBLIC_HOST}/api/auth/callback
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?set GITHUB_CLIENT_ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?set GITHUB_CLIENT_SECRET}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?set TOKEN_ENCRYPTION_KEY}
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args: { VITE_API_URL: "https://${PUBLIC_HOST}" }
+    restart: unless-stopped
+    depends_on: [api]
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN}
+    depends_on: [web]
