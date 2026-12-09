@@ -158,8 +158,9 @@ async def test_an_organisation_gets_every_figure_the_report_shows() -> None:
     assert result["analysed_repos"] == 2
     big, solo = result["repos"]
     assert big["contributors"] == 137  # 140 less the three bots seen on page one
+    assert big["contributors_github"] == 140  # what the contributors endpoint itself says
     assert big["contributions"] == 70
-    assert solo["contributors"] == 1
+    assert solo["contributors"] == 1 and solo["contributors_github"] == 1
     assert result["multi_contributor_repos"] == 1
     assert result["total_contributions"] == 77
     assert result["unique_contributors"] == 2

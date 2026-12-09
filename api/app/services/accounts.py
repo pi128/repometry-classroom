@@ -203,8 +203,11 @@ def _last_page(link: str | None) -> int | None:
 
 async def _contributors(
     fetcher: RestFetcher, full_name: str
-) -> tuple[int | None, list[dict[str, Any]], str | None]:
-    """(people count, the human contributors on the first page, why unknown).
+) -> tuple[int | None, int | None, list[dict[str, Any]], str | None]:
+    """(people count, GitHub's own count, the humans on the first page, why unknown).
+
+    GitHub's own count is what `/repos/{owner}/{repo}/contributors` lists, bots
+    included, so anyone can check the report against that endpoint directly.
 
     The first page holds the top 100 by commits, which is what "most active" needs.
     When there are more, one extra request with `per_page=1` makes the last page
@@ -215,15 +218,15 @@ async def _contributors(
     try:
         first = await fetcher.get(path, params={"per_page": 100}, conditional=False)
     except ResourceTooLargeError:
-        return None, [], "too many contributors for GitHub to list"
+        return None, None, [], "too many contributors for GitHub to list"
     rows = [c for c in (first.payload or []) if isinstance(c, dict)]
     humans = [c for c in rows if not _is_bot(c)]
     bots = len(rows) - len(humans)
     if "next" not in parse_link_header(first.link):
-        return len(humans), humans, None
+        return len(humans), len(rows), humans, None
     counted = await fetcher.get(path, params={"per_page": 1}, conditional=False)
     total = _last_page(counted.link)
-    return (total - bots if total else None), humans, None
+    return (total - bots if total else None), total, humans, None
 
 
 async def _weekly_commits(
@@ -285,12 +288,14 @@ async def _analyse_repo(
         "archived": bool(repo.get("archived")),
         "pushed_at": repo.get("pushed_at"),
         "contributors": None,
+        "contributors_github": None,
         "contributions": 0,
         "note": None,
     }
     try:
-        count, humans, why = await _contributors(fetcher, full_name)
+        count, raw, humans, why = await _contributors(fetcher, full_name)
         out["contributors"] = count
+        out["contributors_github"] = raw
         out["contributions"] = sum(int(c.get("contributions") or 0) for c in humans)
         out["note"] = why
         out["_humans"] = humans

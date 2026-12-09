@@ -12,6 +12,8 @@ export interface AccountRepo {
   pushed_at: string | null
   /** People who committed, bots left out; null when GitHub will not list them. */
   contributors: number | null
+  /** What GET /repos/{owner}/{repo}/contributors lists, bots included. */
+  contributors_github?: number | null
   /** Commits by the top 100 contributors. */
   contributions: number
   note: string | null
@@ -164,6 +166,7 @@ export function reposCsv(report: AccountReport): string {
     'repository',
     'language',
     'contributors',
+    'contributors_github_api',
     'contributions',
     'stars',
     'forks',
@@ -177,6 +180,7 @@ export function reposCsv(report: AccountReport): string {
       r.full_name,
       r.language ?? '',
       r.contributors ?? '',
+      r.contributors_github ?? '',
       r.contributions,
       r.stars,
       r.forks,

@@ -435,6 +435,10 @@ function AccountDetail({ account: a }: { account: Required<AccountRow> }) {
         <h3 className="text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">
           Contributors per repository
         </h3>
+        <p className="text-xs text-stone-500">
+          From GitHub&rsquo;s /contributors API, bots left out (hover a count for GitHub&rsquo;s own
+          figure)
+        </p>
         <table className="mt-2 w-full text-sm">
           <thead>
             <tr className="text-xs text-stone-500">
@@ -455,7 +459,13 @@ function AccountDetail({ account: a }: { account: Required<AccountRow> }) {
                   {r.archived && <span className="ml-1 text-xs text-stone-500">archived</span>}
                 </td>
                 <td className="py-1 text-stone-600">{r.language ?? '–'}</td>
-                <td className="py-1 pl-3 text-right tabular-nums" title={r.note ?? undefined}>
+                <td
+                  className="py-1 pl-3 text-right tabular-nums"
+                  title={
+                    r.note ??
+                    `GitHub's /contributors endpoint lists ${r.contributors_github ?? '?'}, bots included`
+                  }
+                >
                   {r.contributors ?? '?'}
                 </td>
                 <td className="py-1 pl-3 text-right tabular-nums">
