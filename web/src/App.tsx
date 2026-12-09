@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
+import AccountReport from './components/AccountReport'
 import AddRepository from './components/AddRepository'
 import AuthNotice from './components/AuthNotice'
 import HubOverview from './components/HubOverview'
@@ -12,7 +13,7 @@ import { fetchHealth } from './lib/api'
 import { COURSE, TEAM } from './lib/credits'
 import ThemeProvider from './components/ThemeProvider'
 import { stagger } from './lib/motion'
-import { useInAppLinks, useRepoParam } from './lib/navigation'
+import { useInAppLinks, useRepoParam, useSearchParam } from './lib/navigation'
 import { useTheme } from './lib/theme'
 
 /**
@@ -34,11 +35,16 @@ export default function App() {
 function Shell() {
   const { data: me, isPending, isError, error } = useMe()
   const metricsFor = useRepoParam()
+  const accountsOpen = useSearchParam('view') === 'accounts' && metricsFor === null
   useInAppLinks()
 
   return (
     <div className="mx-auto flex min-h-screen max-w-[1440px] gap-6 p-4 text-stone-900 sm:p-6">
-      <Sidebar signedIn={Boolean(me) || isPending} repoOpen={metricsFor !== null} />
+      <Sidebar
+        signedIn={Boolean(me) || isPending}
+        repoOpen={metricsFor !== null}
+        accountsOpen={accountsOpen}
+      />
 
       <div className="min-w-0 flex-1">
         <div className="page-fade sticky top-0 z-10 -mx-2 -mt-4 px-2 pt-4 pb-3 sm:-mt-6 sm:pt-6">
@@ -48,7 +54,11 @@ function Shell() {
               <span className="text-base font-semibold tracking-tight">RepoMetry</span>
             </a>
             <p className={me ? 'hidden text-sm text-stone-500 lg:block' : 'hidden'}>
-              {metricsFor !== null ? 'Repositories / Dashboard' : 'Repositories'}
+              {metricsFor !== null
+                ? 'Repositories / Dashboard'
+                : accountsOpen
+                  ? 'Account report'
+                  : 'Repositories'}
             </p>
             <div className="flex items-center gap-3">
               <ThemeSwitch />
@@ -58,7 +68,7 @@ function Shell() {
         </div>
 
         <main
-          key={metricsFor ?? 'list'}
+          key={metricsFor ?? (accountsOpen ? 'accounts' : 'list')}
           className="enter py-8"
           style={{ animationDuration: '500ms' }}
         >
@@ -80,7 +90,9 @@ function Shell() {
 
           {me && metricsFor !== null && <RepositoryView repositoryId={metricsFor} />}
 
-          {me && metricsFor === null && (
+          {me && accountsOpen && <AccountReport />}
+
+          {me && metricsFor === null && !accountsOpen && (
             <div className="space-y-6">
               <h2
                 className="enter text-3xl font-semibold tracking-tight sm:text-4xl"
@@ -93,6 +105,18 @@ function Shell() {
                 <RepositoryList />
                 <div className="space-y-6">
                   <AddRepository />
+                  <a href="/?view=accounts" className="glass enter block p-6" style={stagger(6)}>
+                    <h2 className="text-xs font-semibold tracking-[0.12em] text-stone-500 uppercase">
+                      Analyse a list of accounts
+                    </h2>
+                    <p className="mt-1 text-sm text-stone-600">
+                      Upload a CSV of GitHub accounts for repository counts, contributors per
+                      repository, most active contributors, languages, and activity.
+                    </p>
+                    <span className="mt-3 inline-block text-sm font-medium text-violet-700">
+                      Open account report →
+                    </span>
+                  </a>
                   <p className="px-2 text-xs leading-relaxed text-stone-600">
                     Repositories sync on their own: right after you add one, then every hour.
                     Syncing reads pull requests, reviews, issues, and commits into this
@@ -112,7 +136,15 @@ function Shell() {
 }
 
 /** Navigation that only names places that exist: the list, and the open repository's sections. */
-function Sidebar({ signedIn, repoOpen }: { signedIn: boolean; repoOpen: boolean }) {
+function Sidebar({
+  signedIn,
+  repoOpen,
+  accountsOpen,
+}: {
+  signedIn: boolean
+  repoOpen: boolean
+  accountsOpen: boolean
+}) {
   // Signed out there is nowhere to go yet; an empty rail beside the sign-in card only adds noise.
   if (!signedIn) return null
   const item = (active: boolean) =>
@@ -136,8 +168,12 @@ function Sidebar({ signedIn, repoOpen }: { signedIn: boolean; repoOpen: boolean 
           <p className="px-3 pb-1 text-[11px] font-semibold tracking-[0.14em] text-stone-400 uppercase">
             Main
           </p>
-          <a href="/" className={item(!repoOpen)}>
+          <a href="/" className={item(!repoOpen && !accountsOpen)}>
             <Icon d="M4 5h16M4 12h16M4 19h10" /> Repositories
+          </a>
+          <a href="/?view=accounts" className={item(accountsOpen)}>
+            <Icon d="M16 20v-1a4 4 0 00-4-4H6a4 4 0 00-4 4v1M9 11a4 4 0 100-8 4 4 0 000 8zM22 20v-1a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8" />{' '}
+            Account report
           </a>
           {repoOpen && (
             <>

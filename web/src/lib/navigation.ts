@@ -27,6 +27,12 @@ export function useRepoParam(): number | null {
   return repo !== null && /^\d+$/.test(repo) ? Number(repo) : null
 }
 
+/** Any query parameter of the current address, kept in step with in-app navigation. */
+export function useSearchParam(name: string): string | null {
+  const search = useSyncExternalStore(subscribe, () => window.location.search)
+  return new URLSearchParams(search).get(name)
+}
+
 export function navigate(href: string): void {
   const url = new URL(href, window.location.href)
   if (url.pathname + url.search === window.location.pathname + window.location.search) return

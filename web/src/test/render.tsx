@@ -23,6 +23,8 @@ interface RouteResponses {
   contributors?: Response | (() => Response)
   activity?: Response | (() => Response)
   hub?: Response | (() => Response)
+  startAccountReport?: Response | (() => Response)
+  accountReport?: Response | (() => Response)
 }
 
 function pick(value: Response | (() => Response) | undefined, fallback: Response): Response {
@@ -42,6 +44,12 @@ export function mockApi(routes: RouteResponses) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     calls.push(`${init?.method ?? 'GET'} ${url}`)
+    if (url.includes('/api/accounts/reports') && init?.method === 'POST') {
+      return pick(routes.startAccountReport, new Response('', { status: 500 }))
+    }
+    if (url.includes('/api/accounts/reports/')) {
+      return pick(routes.accountReport, new Response('', { status: 404 }))
+    }
     if (url.includes('/api/me')) {
       return pick(routes.me, new Response('', { status: 401 }))
     }

@@ -18,7 +18,7 @@ from app.config import Settings, get_settings, require_auth_settings
 from app.db import dispose_engine, get_engine, get_sessionmaker
 from app.github.deps import new_http_client
 from app.logging import configure_logging
-from app.routers import activity, auth, health, hub, me, metrics, overview, repositories
+from app.routers import accounts, activity, auth, health, hub, me, metrics, overview, repositories
 from app.scheduler import build_scheduler
 
 log = structlog.get_logger(__name__)
@@ -85,4 +85,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(overview.router)
     app.include_router(activity.router)
     app.include_router(hub.router)
+    app.include_router(accounts.router)
     return app
